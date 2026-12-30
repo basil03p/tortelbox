@@ -233,7 +233,7 @@ export async function handleAddWebDl(bot, chatId, url, userId) {
     await bot.editMessageText(
       ok
         ? `✅ <b>Web Download Added!</b>\n\n` +
-          `🌐 <b>Name:</b> ${escapeHtml(truncate(name, 40))}\n` +
+          `🌐 <b>Name:</b> ${escapeHtml(truncate(cleanName, 40))}\n` +
           `🆔 <b>WebDL ID:</b> <code>${webdlId || 'N/A'}</code>\n\n` +
           `🔄 <i>I will monitor this and auto-notify you when it's ready.</i>`
         : `❌ ${escapeHtml(result?.detail || result?.error || 'Failed.')}`,

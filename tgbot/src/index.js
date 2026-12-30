@@ -686,7 +686,7 @@ async function handleDebrid(bot, chatId, url, userId) {
 // COMMANDS
 // =============================================================
 
-bot.onText(/\/start/, async (msg) => {
+bot.onText(/^\/start(?:@\w+)?\b/, async (msg) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   const firstName = msg.from?.first_name || 'there';
@@ -750,7 +750,7 @@ bot.onText(/\/start/, async (msg) => {
   );
 });
 
-bot.onText(/\/help/, (msg) => {
+bot.onText(/^\/help(?:@\w+)?\b/, (msg) => {
   const userId = msg.from?.id || msg.chat.id;
   if (msg.from?.id) sessions.delete(msg.from.id);
   const isUserAdmin = isAdmin(userId);
@@ -819,7 +819,7 @@ bot.onText(/\/help/, (msg) => {
 });
 
 // ── /setkey ───────────────────────────────────────────────────
-bot.onText(/\/setkey(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/setkey(?:\s+(.+))?/, async (msg, match) => {
   const userId = msg.from?.id || msg.chat.id;
   const chatId = msg.chat.id;
 
@@ -850,7 +850,7 @@ bot.onText(/\/setkey(?:\s+(.+))?/, async (msg, match) => {
 });
 
 // ── /mykey ────────────────────────────────────────────────────
-bot.onText(/\/mykey/, (msg) => {
+bot.onText(/^\/mykey(?:@\w+)?\b/, (msg) => {
   const userId = msg.from?.id || msg.chat.id;
   const chatId = msg.chat.id;
 
@@ -895,7 +895,7 @@ bot.onText(/\/mykey/, (msg) => {
 });
 
 // ── /delkey ───────────────────────────────────────────────────
-bot.onText(/\/delkey(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/^\/delkey(?:\s+(\d+))?/, async (msg, match) => {
   const userId = msg.from?.id || msg.chat.id;
   const chatId = msg.chat.id;
 
@@ -920,7 +920,7 @@ bot.onText(/\/delkey(?:\s+(\d+))?/, async (msg, match) => {
 });
 
 // ── /getlink <id> ─────────────────────────────────────────────
-bot.onText(/\/(?:getlink|link)(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/(?:getlink|link)(?:\s+(.+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const userId = msg.from?.id || msg.chat.id;
     const chatId = msg.chat.id;
@@ -996,11 +996,11 @@ bot.onText(/\/(?:getlink|link)(?:\s+(.+))?/, async (msg, match) => {
 });
 
 // ── /mydownloads ──────────────────────────────────────────────
-bot.onText(/\/(?:mydownloads|mydownlaods)/, (msg) => requireAuth(msg, () => handleMyDownloads(bot, msg)));
-bot.onText(/\/status/, (msg) => requireAuth(msg, () => handleStatus(bot, msg)));
+bot.onText(/^\/(?:mydownloads|mydownlaods)(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleMyDownloads(bot, msg)));
+bot.onText(/^\/status(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleStatus(bot, msg)));
 
 // ── /cleartracked [all] — Clear tracked downloads history from DB ───────
-bot.onText(/\/cleartracked(?:\s+(all))?/, async (msg, match) => {
+bot.onText(/^\/cleartracked(?:\s+(all))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const userId = msg.from?.id || msg.chat.id;
     const isAll = match?.[1]?.toLowerCase() === 'all';
@@ -1014,7 +1014,7 @@ bot.onText(/\/cleartracked(?:\s+(all))?/, async (msg, match) => {
 });
 
 // ── /untrack <id> — Remove a specific item from tracked database ───────
-bot.onText(/\/untrack(?:\s+(\w+))?(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/^\/untrack(?:\s+(\w+))?(?:\s+(\d+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const userId = msg.from?.id || msg.chat.id;
     let type = match?.[1]?.toLowerCase();
@@ -1048,7 +1048,7 @@ bot.onText(/\/untrack(?:\s+(\w+))?(?:\s+(\d+))?/, async (msg, match) => {
   });
 });
 
-bot.onText(/\/debrid(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/debrid(?:\s+(.+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const url = match?.[1]?.trim();
     await handleDebrid(bot, msg.chat.id, url, msg.from?.id || msg.chat.id);
@@ -1059,9 +1059,9 @@ bot.onText(/\/debrid(?:\s+(.+))?/, async (msg, match) => {
 // TORRENT COMMANDS
 // =============================================================
 
-bot.onText(/\/torrents/, (msg) => requireAuth(msg, () => handleTorrentList(bot, msg, 0)));
+bot.onText(/^\/torrents(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleTorrentList(bot, msg, 0)));
 
-bot.onText(/\/addmagnet(?:\s+(.+))?/s, async (msg, match) => {
+bot.onText(/^\/addmagnet(?:\s+(.+))?/s, async (msg, match) => {
   requireAuth(msg, async () => {
     const magnet = match?.[1]?.trim();
     if (!magnet) { bot.sendMessage(msg.chat.id, '🧲 Usage: <code>/addmagnet magnet:?xt=urn:btih:…</code>\nOr paste magnet link directly.', { parse_mode: 'HTML' }); return; }
@@ -1069,7 +1069,7 @@ bot.onText(/\/addmagnet(?:\s+(.+))?/s, async (msg, match) => {
   });
 });
 
-bot.onText(/\/addcached(?:\s+(.+))?/s, async (msg, match) => {
+bot.onText(/^\/addcached(?:\s+(.+))?/s, async (msg, match) => {
   requireAuth(msg, async () => {
     const input = match?.[1]?.trim();
     if (!input) {
@@ -1081,7 +1081,7 @@ bot.onText(/\/addcached(?:\s+(.+))?/s, async (msg, match) => {
   });
 });
 
-bot.onText(/\/checkcached(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/checkcached(?:\s+(.+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const input = match?.[1]?.trim();
     if (!input) { bot.sendMessage(msg.chat.id, '🔍 Usage: <code>/checkcached &lt;infohash|magnet&gt;</code>', { parse_mode: 'HTML' }); return; }
@@ -1089,7 +1089,7 @@ bot.onText(/\/checkcached(?:\s+(.+))?/, async (msg, match) => {
   });
 });
 
-bot.onText(/\/torrent(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/^\/torrent(?:\s+(\d+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const id = match?.[1];
     if (!id) { bot.sendMessage(msg.chat.id, '📋 Usage: <code>/torrent &lt;id&gt;</code>', { parse_mode: 'HTML' }); return; }
@@ -1101,9 +1101,9 @@ bot.onText(/\/torrent(?:\s+(\d+))?/, async (msg, match) => {
 // USENET COMMANDS
 // =============================================================
 
-bot.onText(/\/usenet/, (msg) => requireAuth(msg, () => handleUsenetList(bot, msg, 0)));
+bot.onText(/^\/usenet(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleUsenetList(bot, msg, 0)));
 
-bot.onText(/\/addnzb(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/addnzb(?:\s+(.+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const url = match?.[1]?.trim();
     if (!url) { bot.sendMessage(msg.chat.id, '📰 Usage: <code>/addnzb &lt;nzb_url&gt;</code>\nOr send an .nzb file.', { parse_mode: 'HTML' }); return; }
@@ -1111,7 +1111,7 @@ bot.onText(/\/addnzb(?:\s+(.+))?/, async (msg, match) => {
   });
 });
 
-bot.onText(/\/nzb(?:\s+(\d+))?\s*$/, async (msg, match) => {
+bot.onText(/^\/nzb(?:\s+(\d+))?\s*$/, async (msg, match) => {
   requireAuth(msg, async () => {
     const id = match?.[1];
     if (!id) { bot.sendMessage(msg.chat.id, '📋 Usage: <code>/nzb &lt;id&gt;</code>', { parse_mode: 'HTML' }); return; }
@@ -1132,15 +1132,15 @@ function requireOwner(msg, callback) {
   requireAuth(msg, callback);
 }
 
-bot.onText(/\/setnzb(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/setnzb(?:\s+(.+))?/, async (msg, match) => {
   requireOwner(msg, async () => {
     await handleSetNewznab(bot, msg, match?.[1] || '');
   });
 });
 
-bot.onText(/\/delnzb\b/, (msg) => requireOwner(msg, () => handleDelNewznab(bot, msg)));
+bot.onText(/^\/delnzb\b/, (msg) => requireOwner(msg, () => handleDelNewznab(bot, msg)));
 
-bot.onText(/\/(?:nzbsearch|findnzb|hydra)(?:\s+(.+))?/s, async (msg, match) => {
+bot.onText(/^\/(?:nzbsearch|findnzb|hydra)(?:\s+(.+))?/s, async (msg, match) => {
   requireOwner(msg, async () => {
     const query = match?.[1]?.trim() || '';
     await handleNzbSearch(bot, msg.chat.id, msg.from?.id || msg.chat.id, query);
@@ -1151,9 +1151,9 @@ bot.onText(/\/(?:nzbsearch|findnzb|hydra)(?:\s+(.+))?/s, async (msg, match) => {
 // WEBDL COMMANDS
 // =============================================================
 
-bot.onText(/\/webdl/, (msg) => requireAuth(msg, () => handleWebDlList(bot, msg, 0)));
+bot.onText(/^\/webdl(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleWebDlList(bot, msg, 0)));
 
-bot.onText(/\/addwebdl(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/addwebdl(?:\s+(.+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const url = match?.[1]?.trim();
     if (!url) { bot.sendMessage(msg.chat.id, '🌐 Usage: <code>/addwebdl &lt;url&gt;</code>', { parse_mode: 'HTML' }); return; }
@@ -1161,7 +1161,7 @@ bot.onText(/\/addwebdl(?:\s+(.+))?/, async (msg, match) => {
   });
 });
 
-bot.onText(/\/wdl(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/^\/wdl(?:\s+(\d+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const id = match?.[1];
     if (!id) { bot.sendMessage(msg.chat.id, '📋 Usage: <code>/wdl &lt;id&gt;</code>', { parse_mode: 'HTML' }); return; }
@@ -1169,17 +1169,17 @@ bot.onText(/\/wdl(?:\s+(\d+))?/, async (msg, match) => {
   });
 });
 
-bot.onText(/\/setgofile(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/setgofile(?:\s+(.+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const token = match?.[1]?.trim() || '';
     await handleSetGofile(bot, msg, token);
   });
 });
 
-bot.onText(/\/delgofile\b/, (msg) => requireAuth(msg, () => handleDelGofile(bot, msg)));
+bot.onText(/^\/delgofile\b/, (msg) => requireAuth(msg, () => handleDelGofile(bot, msg)));
 
-bot.onText(/\/mygofile\b/, (msg) => requireAuth(msg, () => handleMyGofile(bot, msg)));
-bot.onText(/\/gofile(?:\s+([a-z]+)\s+(\d+))?(?:\s*$)/i, async (msg, match) => {
+bot.onText(/^\/mygofile\b/, (msg) => requireAuth(msg, () => handleMyGofile(bot, msg)));
+bot.onText(/^\/gofile(?:@\w+)?(?:\s+([a-z]+)\s+(\d+))?(?:\s*$)/i, async (msg, match) => {
   requireAuth(msg, async () => {
     const type = match?.[1];
     const id = match?.[2];
@@ -1195,17 +1195,17 @@ bot.onText(/\/gofile(?:\s+([a-z]+)\s+(\d+))?(?:\s*$)/i, async (msg, match) => {
 // ACCOUNT COMMANDS
 // =============================================================
 
-bot.onText(/\/me/, (msg) => requireAuth(msg, () => handleMe(bot, msg)));
-bot.onText(/\/stats/, (msg) => requireAuth(msg, () => handleStats(bot, msg)));
-bot.onText(/\/subscriptions/, (msg) => requireAuth(msg, () => handleSubscriptions(bot, msg)));
-bot.onText(/\/transactions/, (msg) => requireAuth(msg, () => handleTransactions(bot, msg)));
-bot.onText(/\/globalstats/, (msg) => requireAuth(msg, () => handleGlobalStats(bot, msg)));
+bot.onText(/^\/me(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleMe(bot, msg)));
+bot.onText(/^\/stats(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleStats(bot, msg)));
+bot.onText(/^\/subscriptions(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleSubscriptions(bot, msg)));
+bot.onText(/^\/transactions(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleTransactions(bot, msg)));
+bot.onText(/^\/globalstats(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleGlobalStats(bot, msg)));
 
 // =============================================================
 // SEARCH, RSS, QUEUE, NOTIFICATIONS
 // =============================================================
 
-bot.onText(/\/(?:search|s)(?:\s+(.+))?/s, async (msg, match) => {
+bot.onText(/^\/(?:search|s)(?:@\w+)?(?:\s+(.+))?$/s, async (msg, match) => {
   requireAuth(msg, async () => {
     const query = match?.[1]?.trim();
     if (!query) {
@@ -1217,23 +1217,23 @@ bot.onText(/\/(?:search|s)(?:\s+(.+))?/s, async (msg, match) => {
   });
 });
 
-bot.onText(/\/queued/, (msg) => requireAuth(msg, () => handleQueued(bot, msg, 'torrent')));
-bot.onText(/\/rss/, (msg) => requireAuth(msg, () => handleRssFeeds(bot, msg)));
-bot.onText(/\/addrss(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/queued(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleQueued(bot, msg, 'torrent')));
+bot.onText(/^\/rss(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleRssFeeds(bot, msg)));
+bot.onText(/^\/addrss(?:\s+(.+))?/, async (msg, match) => {
   requireAuth(msg, async () => {
     const url = match?.[1]?.trim();
     if (!url) { bot.sendMessage(msg.chat.id, '📡 Usage: <code>/addrss &lt;feed_url&gt;</code>', { parse_mode: 'HTML' }); return; }
     await handleAddRss(bot, msg.chat.id, url, msg.from?.id || msg.chat.id);
   });
 });
-bot.onText(/\/notifications/, (msg) => requireAuth(msg, () => handleNotifications(bot, msg)));
-bot.onText(/\/clearnotifs/, async (msg) => requireAuth(msg, async () => handleClearNotifications(bot, msg.chat.id, msg.from?.id || msg.chat.id)));
+bot.onText(/^\/notifications(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleNotifications(bot, msg)));
+bot.onText(/^\/clearnotifs(?:@\w+)?\b/, async (msg) => requireAuth(msg, async () => handleClearNotifications(bot, msg.chat.id, msg.from?.id || msg.chat.id)));
 
 // =============================================================
 // ADMIN COMMANDS (BOT_ADMIN_ID only)
 // =============================================================
 
-bot.onText(/\/regusers/, async (msg) => {
+bot.onText(/^\/regusers(?:@\w+)?\b/, async (msg) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1263,7 +1263,7 @@ bot.onText(/\/regusers/, async (msg) => {
   bot.sendMessage(chatId, text, { parse_mode: 'HTML' });
 });
 
-bot.onText(/\/getkey(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/^\/getkey(?:\s+(\d+))?/, async (msg, match) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1280,7 +1280,7 @@ bot.onText(/\/getkey(?:\s+(\d+))?/, async (msg, match) => {
   bot.sendMessage(chatId, `🔑 <b>API Key for User <code>${targetId}</code> (Admin Only):</b>\n\n<code>${key}</code>`, { parse_mode: 'HTML' });
 });
 
-bot.onText(/\/userinfo(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/^\/userinfo(?:\s+(\d+))?/, async (msg, match) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1306,7 +1306,7 @@ bot.onText(/\/userinfo(?:\s+(\d+))?/, async (msg, match) => {
   bot.sendMessage(chatId, text, { parse_mode: 'HTML' });
 });
 
-bot.onText(/\/setapikey(?:\s+(\d+)\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/setapikey(?:\s+(\d+)\s+(.+))?/, async (msg, match) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1350,7 +1350,7 @@ bot.onText(/\/setapikey(?:\s+(\d+)\s+(.+))?/, async (msg, match) => {
   }
 });
 
-bot.onText(/\/delkey(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/^\/delkey(?:\s+(\d+))?/, async (msg, match) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1363,7 +1363,7 @@ bot.onText(/\/delkey(?:\s+(\d+))?/, async (msg, match) => {
   bot.sendMessage(chatId, `🗑 API key completely removed for user <code>${targetId}</code> in MongoDB.`, { parse_mode: 'HTML' });
 });
 
-bot.onText(/\/(?:allow|adduser)(?:\s+(.+))?/, async (msg, match) => {
+bot.onText(/^\/(?:allow|adduser)(?:\s+(.+))?/, async (msg, match) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1445,7 +1445,7 @@ bot.onText(/\/(?:allow|adduser)(?:\s+(.+))?/, async (msg, match) => {
   }
 });
 
-bot.onText(/\/(?:remove|removeuser|revoke)(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/^\/(?:remove|removeuser|revoke)(?:\s+(\d+))?/, async (msg, match) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1468,7 +1468,7 @@ bot.onText(/\/(?:remove|removeuser|revoke)(?:\s+(\d+))?/, async (msg, match) => 
   bot.sendMessage(targetChat, `⚠️ <b>Your access to this bot has been revoked by the administrator.</b>`, { parse_mode: 'HTML' }).catch(() => {});
 });
 
-bot.onText(/\/(?:listusers|allowed|users)/, (msg) => {
+bot.onText(/^\/(?:listusers|allowed|users)(?:@\w+)?\b/, (msg) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1495,7 +1495,7 @@ bot.onText(/\/(?:listusers|allowed|users)/, (msg) => {
   bot.sendMessage(chatId, text, { parse_mode: 'HTML' });
 });
 
-bot.onText(/\/broadcast(?:\s+(.+))?/s, async (msg, match) => {
+bot.onText(/^\/broadcast(?:\s+(.+))?/s, async (msg, match) => {
   const userId = msg.from?.id;
   const chatId = msg.chat.id;
   if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Admin only.'); return; }
@@ -1511,7 +1511,7 @@ bot.onText(/\/broadcast(?:\s+(.+))?/s, async (msg, match) => {
   bot.sendMessage(chatId, `✅ Broadcast: ${sent} sent, ${failed} failed.`);
 });
 
-bot.onText(/\/adminpanel/, (msg) => {
+bot.onText(/^\/adminpanel(?:@\w+)?\b/, (msg) => {
   const userId = msg.from?.id;
   if (!isAdmin(userId)) return;
   const publicUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.ADMIN_PORT || '3001'}`;
