@@ -540,6 +540,7 @@ async function handleMyDownloads(bot, msg, page = 0, editMessageId = null) {
     if (p < totalPages - 1) navRow.push({ text: 'Next ▶', callback_data: `mydownloads:${p + 1}` });
     btns.push(navRow);
   }
+  btns.push([{ text: '🔄 Refresh', callback_data: `mydownloads:${p}` }]);
 
   text += `💡 <i>Links expire in ~1 hour. Tap button or use <code>/getlink &lt;id&gt;</code> anytime.</i>`;
 
@@ -1737,6 +1738,10 @@ bot.on('callback_query', async (query) => {
   }
   if (data === 'mygofile') {
     await handleMyGofile(bot, fakeMsg);
+    return;
+  }
+  if (data === 'mygofile_refresh') {
+    await handleMyGofile(bot, fakeMsg, query.message?.message_id);
     return;
   }
 

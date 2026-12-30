@@ -717,10 +717,15 @@ export async function handleCancelGofileJob(bot, chatId, userId, jobId, editMess
 }
 
 // ── /mygofile — Show token status, live TorBox jobs & history ─
-export async function handleMyGofile(bot, msg) {
+export async function handleMyGofile(bot, msg, editMessageId = null) {
   const userId = msg.from?.id || msg.chat.id;
   const chatId = msg.chat.id;
-  const loading = await bot.sendMessage(chatId, '⏳ Fetching your Gofile jobs & upload history…');
+  const loadingMsgId = await safeEditOrSend(
+    bot,
+    chatId,
+    editMessageId,
+    '⏳ Fetching your Gofile jobs & upload history…'
+  );
 
   try {
     const apiKey = getUserApiKey(userId);
@@ -763,7 +768,6 @@ export async function handleMyGofile(bot, msg) {
         text += `\n`;
         if (j.download_url && st === 'completed') {
           text += `   🔗 ${escapeHtml(j.download_url)}\n`;
-          btns.push([{ text: `🌐 Open #${j.id}: ${truncate(fname, 20)}`, url: j.download_url }]);
         } else {
           btns.push([{ text: `🔄 Check Job #${j.id} (${st})`, callback_data: `gf_job:${j.id}` }]);
         }
@@ -781,28 +785,16 @@ export async function handleMyGofile(bot, msg) {
         text += `<b>${i + 1}.</b> ${typeEmoji} <b>${escapeHtml(name)}</b>\n`;
         if (dateStr) text += `   📅 ${escapeHtml(dateStr)}\n`;
         text += `   🔗 ${escapeHtml(u.download_page)}\n\n`;
-
-        if (btns.length < 15 && u.download_page) {
-          btns.push([{ text: `🌐 #${i + 1} Open: ${truncate(name, 22)}`, url: u.download_page }]);
-        }
       });
     } else if (!gofileJobs.length) {
       text += `📭 <b>No Gofile uploads or jobs found.</b>\n\nTap 📤 <b>Upload to Gofile.io ⚡</b> on any completed torrent, web download, or usenet item!`;
     }
 
-    await bot.editMessageText(text, {
-      chat_id: chatId,
-      message_id: loading.message_id,
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-      reply_markup: btns.length ? { inline_keyboard: btns } : undefined,
-    });
+    btns.push([{ text: '🔄 Refresh', callback_data: 'mygofile_refresh' }]);
+
+    await safeEditOrSend(bot, chatId, loadingMsgId, text, { inline_keyboard: btns });
   } catch (err) {
-    await bot.editMessageText(`❌ ${escapeHtml(extractApiError(err))}`, {
-      chat_id: chatId,
-      message_id: loading.message_id,
-      parse_mode: 'HTML',
-    });
+    await safeEditOrSend(bot, chatId, loadingMsgId, `❌ ${escapeHtml(extractApiError(err))}`);
   }
 }
 
