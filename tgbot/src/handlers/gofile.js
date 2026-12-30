@@ -749,7 +749,8 @@ export async function handleMyGofile(bot, msg, editMessageId = null) {
 
     const allJobs = Array.isArray(jobsRes?.data) ? jobsRes.data : [];
     const gofileJobs = allJobs.filter((j) =>
-      String(j.integration || '').toLowerCase().includes('gofile') || !j.integration
+      String(j.integration || '').toLowerCase().includes('gofile') ||
+      String(j.download_url || '').toLowerCase().includes('gofile.io')
     );
 
     // Sync any completed Gofile jobs into local history automatically
