@@ -20,6 +20,7 @@ let db = null;
 // ── In-Memory Fast Caches (synced 100% with MongoDB Atlas) ─────
 const userCache = new Map();        // user_id -> { is_allowed, username, first_name }
 const apiKeyCache = new Map();      // user_id -> { api_key, plan }
+const gofileTokenCache = new Map(); // user_id -> { gofile_token, updated_at }
 const privateChatCache = new Map();  // user_id -> chat_id
 
 if (MONGO_URI) {
@@ -33,11 +34,13 @@ if (MONGO_URI) {
     // Create indexes for fast lookup
     await mongoDb.collection('users').createIndex({ user_id: 1 }, { unique: true });
     await mongoDb.collection('api_keys').createIndex({ user_id: 1 }, { unique: true });
+    await mongoDb.collection('gofile_tokens').createIndex({ user_id: 1 }, { unique: true });
     await mongoDb.collection('private_chats').createIndex({ user_id: 1 }, { unique: true });
     await mongoDb.collection('tracked_downloads').createIndex({ user_id: 1, item_id: 1, type: 1 }, { unique: true });
     await mongoDb.collection('tracked_downloads').createIndex({ user_id: 1, updated_at: -1 });
     await mongoDb.collection('tracked_downloads').createIndex({ user_id: 1, created_at: -1 });
     await mongoDb.collection('gofile_uploads').createIndex({ user_id: 1, created_at: -1 });
+    await mongoDb.collection('gofile_uploads').createIndex({ user_id: 1, job_id: 1 });
 
     // Initial cache sync from MongoDB
     const users = await mongoDb.collection('users').find({}).toArray();
@@ -46,10 +49,13 @@ if (MONGO_URI) {
     const keys = await mongoDb.collection('api_keys').find({}).toArray();
     keys.forEach((k) => apiKeyCache.set(String(k.user_id), k));
 
+    const gfTokens = await mongoDb.collection('gofile_tokens').find({}).toArray();
+    gfTokens.forEach((t) => gofileTokenCache.set(String(t.user_id), t));
+
     const chats = await mongoDb.collection('private_chats').find({}).toArray();
     chats.forEach((c) => privateChatCache.set(String(c.user_id), String(c.chat_id)));
 
-    console.log(`🍃 MongoDB cache ready: ${users.length} users, ${keys.length} API keys, ${chats.length} chat sessions.`);
+    console.log(`🍃 MongoDB cache ready: ${users.length} users, ${keys.length} API keys, ${gfTokens.length} Gofile tokens, ${chats.length} chat sessions.`);
   } catch (err) {
     console.error('⚠️ MongoDB connection failed, falling back to SQLite:', err.message);
   }
@@ -129,11 +135,25 @@ if (!mongoDb) {
       name          TEXT NOT NULL,
       download_page TEXT NOT NULL,
       file_id       TEXT,
+      job_id        TEXT,
       created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS gofile_tokens (
+      user_id      TEXT PRIMARY KEY,
+      gofile_token TEXT NOT NULL,
+      updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
 
   // Migrations for existing databases
+  try {
+    db.exec("ALTER TABLE gofile_uploads ADD COLUMN job_id TEXT;");
+  } catch (_) {}
+  try {
+    const gfRows = db.prepare('SELECT * FROM gofile_tokens').all();
+    gfRows.forEach((t) => gofileTokenCache.set(String(t.user_id), t));
+  } catch (_) {}
   try {
     db.exec("ALTER TABLE tracked_downloads ADD COLUMN created_at TEXT NOT NULL DEFAULT (datetime('now'));");
   } catch (_) {}
@@ -1002,7 +1022,65 @@ export async function getStats() {
   };
 }
 
-export async function saveGofileUpload(userId, type, itemId, name, downloadPage, fileId = null) {
+export function getUserGofileToken(userId) {
+  const uid = String(userId);
+  const cached = gofileTokenCache.get(uid)?.gofile_token;
+  if (cached && typeof cached === 'string' && cached.trim()) {
+    return cached.trim();
+  }
+  if (db) {
+    try {
+      const row = db.prepare('SELECT gofile_token FROM gofile_tokens WHERE user_id = ?').get(uid);
+      if (row?.gofile_token && row.gofile_token.trim()) {
+        gofileTokenCache.set(uid, { user_id: uid, gofile_token: row.gofile_token.trim() });
+        return row.gofile_token.trim();
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+export function hasGofileToken(userId) {
+  return !!getUserGofileToken(userId);
+}
+
+export function setUserGofileToken(userId, token) {
+  const uid = String(userId);
+  const cleaned = cleanApiKey(token);
+  const doc = { user_id: uid, gofile_token: cleaned, updated_at: new Date().toISOString() };
+  gofileTokenCache.set(uid, doc);
+
+  if (mongoDb) {
+    mongoDb.collection('gofile_tokens').updateOne(
+      { user_id: uid },
+      { $set: doc },
+      { upsert: true }
+    ).catch(console.error);
+    return;
+  }
+  if (db) {
+    db.prepare(`
+      INSERT INTO gofile_tokens (user_id, gofile_token, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET gofile_token = excluded.gofile_token, updated_at = excluded.updated_at
+    `).run(uid, cleaned, doc.updated_at);
+  }
+}
+
+export function removeUserGofileToken(userId) {
+  const uid = String(userId);
+  gofileTokenCache.delete(uid);
+
+  if (mongoDb) {
+    mongoDb.collection('gofile_tokens').deleteOne({ user_id: uid }).catch(console.error);
+    return;
+  }
+  if (db) {
+    db.prepare('DELETE FROM gofile_tokens WHERE user_id = ?').run(uid);
+  }
+}
+
+export async function saveGofileUpload(userId, type, itemId, name, downloadPage, fileId = null, jobId = null) {
   const uid = String(userId);
   const doc = {
     user_id: uid,
@@ -1010,19 +1088,32 @@ export async function saveGofileUpload(userId, type, itemId, name, downloadPage,
     item_id: String(itemId),
     name: name || `File #${itemId}`,
     download_page: downloadPage,
-    file_id: fileId,
+    file_id: fileId !== null && fileId !== undefined ? String(fileId) : null,
+    job_id: jobId !== null && jobId !== undefined ? String(jobId) : null,
     created_at: new Date().toISOString(),
   };
 
   if (mongoDb) {
-    await mongoDb.collection('gofile_uploads').insertOne(doc).catch(console.error);
+    if (doc.job_id) {
+      await mongoDb.collection('gofile_uploads').updateOne(
+        { user_id: uid, job_id: doc.job_id },
+        { $setOnInsert: doc },
+        { upsert: true }
+      ).catch(console.error);
+    } else {
+      await mongoDb.collection('gofile_uploads').insertOne(doc).catch(console.error);
+    }
     return;
   }
   if (db) {
+    if (doc.job_id) {
+      const existing = db.prepare('SELECT id FROM gofile_uploads WHERE user_id = ? AND job_id = ?').get(uid, doc.job_id);
+      if (existing) return;
+    }
     db.prepare(`
-      INSERT INTO gofile_uploads (user_id, type, item_id, name, download_page, file_id, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(uid, type, String(itemId), doc.name, downloadPage, fileId || null, doc.created_at);
+      INSERT INTO gofile_uploads (user_id, type, item_id, name, download_page, file_id, job_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(uid, type, String(itemId), doc.name, downloadPage, doc.file_id, doc.job_id, doc.created_at);
   }
 }
 

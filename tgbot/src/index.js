@@ -31,7 +31,6 @@ import {
   resolveCleanDownloadName, isHashString, paginate, paginationKeyboard,
 } from './utils.js';
 import { startMonitor } from './monitor.js';
-import { streamUrlToGofile } from './gofile.js';
 
 import {
   handleTorrentList, handleTorrentInfo, handleTorrentFiles,
@@ -46,7 +45,16 @@ import {
   handleWebDlList, handleWebDlInfo, handleWebDlControl, handleWebDlDelete,
   handleWebDlDl, handleAddWebDl,
 } from './handlers/webdl.js';
-import { handleGofileUpload, handleMyGofile } from './handlers/gofile.js';
+import {
+  handleGofilePrompt,
+  handleGofileFileList,
+  handleGofileStartUpload,
+  handleCheckGofileJob,
+  handleCancelGofileJob,
+  handleMyGofile,
+  handleSetGofile,
+  handleDelGofile,
+} from './handlers/gofile.js';
 import {
   handleMe, handleStats, handleSubscriptions, handleTransactions,
   handleGlobalStats, handleSetKey,
@@ -801,7 +809,12 @@ bot.onText(/\/help/, (msg) => {
     `/me — Profile & plan info | /stats\n` +
     `/setkey &lt;key&gt; — Set personal TorBox API key\n` +
     `/mykey — View current key status & plan\n` +
-    `/delkey — Remove personal API key\n\n`;
+    `/delkey — Remove personal API key\n\n` +
+    `<b>📤 Gofile.io (TorBox Integration)</b>\n` +
+    `/setgofile &lt;token&gt; — Set Gofile API token\n` +
+    `/delgofile — Remove Gofile API token\n` +
+    `/gofile &lt;torrent|usenet|webdl&gt; &lt;id&gt; — Upload (ZIP or single file)\n` +
+    `/mygofile — View Gofile jobs & upload history\n\n`;
 
   if (isUserAdmin) {
     helpText +=
@@ -1149,13 +1162,22 @@ bot.onText(/\/wdl(?:\s+(\d+))?/, async (msg, match) => {
   });
 });
 
-bot.onText(/\/mygofile/, (msg) => requireAuth(msg, () => handleMyGofile(bot, msg)));
-bot.onText(/\/gofile(?:\s+([a-z]+)\s+(\d+))?/, async (msg, match) => {
+bot.onText(/\/setgofile(?:\s+(.+))?/, async (msg, match) => {
+  requireAuth(msg, async () => {
+    const token = match?.[1]?.trim() || '';
+    await handleSetGofile(bot, msg, token);
+  });
+});
+
+bot.onText(/\/delgofile\b/, (msg) => requireAuth(msg, () => handleDelGofile(bot, msg)));
+
+bot.onText(/\/mygofile\b/, (msg) => requireAuth(msg, () => handleMyGofile(bot, msg)));
+bot.onText(/\/gofile(?:\s+([a-z]+)\s+(\d+))?(?:\s*$)/i, async (msg, match) => {
   requireAuth(msg, async () => {
     const type = match?.[1];
     const id = match?.[2];
     if (type && id) {
-      await handleGofileUpload(bot, msg.chat.id, msg.from?.id || msg.chat.id, type, id);
+      await handleGofilePrompt(bot, msg.chat.id, msg.from?.id || msg.chat.id, type, id);
     } else {
       await handleMyGofile(bot, msg);
     }
@@ -1612,6 +1634,11 @@ bot.on('text', async (msg) => {
     await handleSetKey(bot, msg, text);
     return;
   }
+  if (session?.awaitingInput === 'setgofile') {
+    sessions.delete(userId);
+    await handleSetGofile(bot, msg, text);
+    return;
+  }
   if (session?.awaitingInput === 'addcached' && hasApiKey(userId)) {
     sessions.delete(userId);
     await handleAddCached(bot, chatId, text, userId);
@@ -1654,7 +1681,39 @@ bot.on('callback_query', async (query) => {
 
   if (data.startsWith('gofile:')) {
     const parts = data.split(':');
-    await handleGofileUpload(bot, chatId, userId, parts[1], parts[2]);
+    await handleGofilePrompt(bot, chatId, userId, parts[1], parts[2]);
+    return;
+  }
+  if (data.startsWith('gf_menu:')) {
+    const parts = data.split(':');
+    await handleGofilePrompt(bot, chatId, userId, parts[1], parts[2], query.message?.message_id);
+    return;
+  }
+  if (data.startsWith('gf_files:')) {
+    const parts = data.split(':');
+    await handleGofileFileList(bot, chatId, userId, parts[1], parts[2], parseInt(parts[3] || '0', 10), query.message?.message_id);
+    return;
+  }
+  if (data.startsWith('gf_go:')) {
+    const parts = data.split(':');
+    const isZip = parts[3] === 'zip';
+    const fileId = !isZip && parts[3] === 'f' ? parts[4] : null;
+    await handleGofileStartUpload(bot, chatId, userId, parts[1], parts[2], { zip: isZip, fileId }, query.message?.message_id);
+    return;
+  }
+  if (data.startsWith('gf_job:')) {
+    const jobId = data.split(':')[1];
+    await handleCheckGofileJob(bot, chatId, userId, jobId, query.message?.message_id);
+    return;
+  }
+  if (data.startsWith('gf_chk:')) {
+    const jobId = data.split(':')[1];
+    await handleCheckGofileJob(bot, chatId, userId, jobId, query.message?.message_id, { includeGofileCheck: true });
+    return;
+  }
+  if (data.startsWith('gf_cancel:')) {
+    const jobId = data.split(':')[1];
+    await handleCancelGofileJob(bot, chatId, userId, jobId, query.message?.message_id);
     return;
   }
   if (data === 'mygofile') {
@@ -1741,8 +1800,10 @@ bot.setMyCommands([
   { command: 'getlink',       description: '🔗 Get fresh link by ID: /getlink <id>' },
   { command: 'setkey',        description: '🔑 Set personal TorBox API key' },
   { command: 'mykey',         description: '🔑 View current API key & plan' },
+  { command: 'setgofile',     description: '🔐 Set Gofile API token' },
+  { command: 'delgofile',     description: '🗑 Remove Gofile API token' },
   { command: 'gofile',        description: '📤 Upload item to Gofile.io' },
-  { command: 'mygofile',      description: '📤 View my Gofile upload history' },
+  { command: 'mygofile',      description: '📤 View Gofile jobs & history' },
   { command: 'torrents',      description: '🧲 List torrents' },
   { command: 'addmagnet',     description: '➕ Add magnet (auto-notifies when ready)' },
   { command: 'addcached',     description: '⚡ Add torrent (cached only)' },

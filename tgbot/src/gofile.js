@@ -1,73 +1,124 @@
 // ============================================================
-// Gofile.io Uploader — Streams TorBox downloads to Gofile
+// Gofile.io API Helper — Token verification & content checks
+// (Actual uploads are performed server-side by TorBox via
+//  POST /v1/api/integration/gofile)
 // ============================================================
 import axios from 'axios';
-import FormData from 'form-data';
+
+const GOFILE_API_BASE = 'https://api.gofile.io';
 
 /**
- * Upload a readable stream or buffer to Gofile.io
- * @param {import('stream').Readable | Buffer} stream - File stream or buffer
- * @param {string} fileName - File name with extension
- * @returns {Promise<{ ok: boolean, downloadPage?: string, fileName?: string, detail?: string }>}
+ * Verify a Gofile API token using GET /accounts/getid
+ * @param {string} token - Gofile API token
+ * @returns {Promise<{ ok: boolean, invalid?: boolean, id?: string, email?: string, tier?: string, detail?: string }>}
  */
-export async function uploadToGofile(stream, fileName = 'download.zip') {
+export async function verifyGofileToken(token) {
+  const cleaned = String(token || '').trim();
+  if (!cleaned) {
+    return { ok: false, invalid: true, detail: 'Gofile API token is empty.' };
+  }
+
   try {
-    // 1. Get available server node from Gofile API
-    const serverRes = await axios.get('https://api.gofile.io/servers', { timeout: 10000 });
-    const servers = serverRes?.data?.data?.servers;
-    if (!servers || !servers.length) {
-      return { ok: false, detail: 'No Gofile servers available at the moment.' };
-    }
+    const res = await axios.get(`${GOFILE_API_BASE}/accounts/getid`, {
+      headers: { Authorization: `Bearer ${cleaned}` },
+      timeout: 12000,
+    });
 
-    const serverName = servers[0].name;
-
-    // 2. Prepare multipart form data
-    const form = new FormData();
-    form.append('file', stream, { filename: fileName });
-
-    // 3. Upload to target server
-    const uploadRes = await axios.post(
-      `https://${serverName}.gofile.io/contents/uploadfile`,
-      form,
-      {
-        headers: form.getHeaders(),
-        maxContentLength: Infinity,
-        maxBodyLength: Infinity,
-        timeout: 600000, // 10 min timeout
-      }
-    );
-
-    const data = uploadRes?.data?.data;
-    if (uploadRes?.data?.status === 'ok' && data?.downloadPage) {
+    if (res?.data?.status === 'ok' && res?.data?.data?.id) {
+      const d = res.data.data;
       return {
         ok: true,
-        downloadPage: data.downloadPage,
-        fileId: data.id,
-        fileName: data.name || fileName,
+        id: d.id,
+        email: d.email || null,
+        tier: d.tier || null,
       };
     }
 
-    return { ok: false, detail: uploadRes?.data?.error || 'Gofile upload failed.' };
+    const statusStr = String(res?.data?.status || res?.data?.error || 'unknown');
+    const isInvalid = /wrong|invalid|auth|token|unauthorized/i.test(statusStr);
+    return {
+      ok: false,
+      invalid: isInvalid,
+      detail: `Gofile returned status: ${statusStr}`,
+    };
   } catch (err) {
-    const msg = err.response?.data?.error || err.message || 'Network error during Gofile upload';
-    return { ok: false, detail: msg };
+    const httpStatus = err.response?.status;
+    const apiStatus = err.response?.data?.status || err.response?.data?.error || '';
+    const isInvalid =
+      httpStatus === 401 ||
+      httpStatus === 403 ||
+      /wrong|invalid|auth|token|unauthorized/i.test(String(apiStatus));
+    return {
+      ok: false,
+      invalid: isInvalid,
+      detail: isInvalid
+        ? 'Gofile rejected this API token (invalid or revoked).'
+        : (err.message || 'Could not reach Gofile API to verify token.'),
+    };
   }
 }
 
 /**
- * Stream a remote URL directly to Gofile.io
- * @param {string} downloadUrl - TorBox direct download URL
- * @param {string} fileName - Destination file name
+ * Extract content ID / share code from a Gofile download URL
+ * e.g. https://gofile.io/d/AbCd123 -> AbCd123
+ * @param {string} urlOrId
+ * @returns {string | null}
  */
-export async function streamUrlToGofile(downloadUrl, fileName) {
+export function extractGofileContentId(urlOrId) {
+  if (!urlOrId || typeof urlOrId !== 'string') return null;
+  const trimmed = urlOrId.trim();
+  const match = trimmed.match(/gofile\.io\/d\/([a-zA-Z0-9-]+)/i);
+  if (match && match[1]) return match[1];
+  if (/^[a-zA-Z0-9-]{4,64}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
+/**
+ * Best-effort check of a Gofile content/folder via Gofile API
+ * Note: Gofile may restrict GET /contents/{id} for free/anonymous tokens;
+ * treat failures as non-fatal checks.
+ * @param {string} urlOrId
+ * @param {string | null} gofileToken
+ * @returns {Promise<{ ok: boolean, name?: string, type?: string, childrenCount?: number, downloadPage?: string, status?: string, detail?: string }>}
+ */
+export async function checkGofileContent(urlOrId, gofileToken = null) {
+  const contentId = extractGofileContentId(urlOrId);
+  if (!contentId) {
+    return { ok: false, detail: 'Could not extract Gofile content ID from URL.' };
+  }
+
   try {
-    const res = await axios.get(downloadUrl, {
-      responseType: 'stream',
-      timeout: 120000,
+    const headers = {};
+    if (gofileToken) {
+      headers.Authorization = `Bearer ${String(gofileToken).trim()}`;
+    }
+
+    const res = await axios.get(`${GOFILE_API_BASE}/contents/${encodeURIComponent(contentId)}`, {
+      headers,
+      timeout: 10000,
     });
 
-    return await uploadToGofile(res.data, fileName);
+    if (res?.data?.status === 'ok' && res?.data?.data) {
+      const d = res.data.data;
+      const children = d.children && typeof d.children === 'object' ? Object.keys(d.children).length : 0;
+      return {
+        ok: true,
+        id: d.id,
+        name: d.name || null,
+        type: d.type || null,
+        childrenCount: d.childrenCount ?? children,
+        downloadPage: d.downloadPage || (contentId ? `https://gofile.io/d/${contentId}` : null),
+      };
+    }
+
+    const status = String(res?.data?.status || res?.data?.error || 'unknown');
+    return { ok: false, status, detail: `Gofile API returned: ${status}` };
   } catch (err) {
-    return { ok: false, detail: err.message || 'Failed to stream file from TorBox.' };
+    const status = err.response?.data?.status || err.response?.data?.error || (err.response?.status ? `HTTP ${err.response.status}` : '');
+    return {
+      ok: false,
+      status: String(status),
+      detail: err.response?.data?.message || err.message || 'Gofile API check unavailable.',
+    };
   }
 }

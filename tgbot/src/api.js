@@ -260,6 +260,44 @@ export function createApiClient(apiKey) {
       return r.data;
     },
 
+    // ── Integrations (Gofile & Transfer Jobs) ─────────────────
+    async uploadToGofile({ id, type = 'torrent', fileId = null, zip = false, gofileToken = null }) {
+      const normalizedType = type === 'webdl' ? 'webdownload' : type;
+      const body = {
+        id: Number(id),
+        type: normalizedType,
+        zip: Boolean(zip),
+      };
+      if (!zip && fileId !== null && fileId !== undefined) {
+        body.file_id = Number(fileId);
+      }
+      if (gofileToken) {
+        body.gofile_token = String(gofileToken).trim();
+      }
+      const r = await client.post('/api/integration/gofile', body);
+      return r.data;
+    },
+
+    async getIntegrationJob(jobId) {
+      const r = await client.get(`/api/integration/job/${encodeURIComponent(jobId)}`);
+      return r.data;
+    },
+
+    async getIntegrationJobs() {
+      const r = await client.get('/api/integration/jobs');
+      return r.data;
+    },
+
+    async getIntegrationJobsByHash(hash) {
+      const r = await client.get(`/api/integration/jobs/${encodeURIComponent(hash)}`);
+      return r.data;
+    },
+
+    async cancelIntegrationJob(jobId) {
+      const r = await client.delete(`/api/integration/job/${encodeURIComponent(jobId)}`);
+      return r.data;
+    },
+
     // ── General Stats ─────────────────────────────────────────
     async getGeneralStats() {
       const r = await client.get('/api/stats');

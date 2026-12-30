@@ -7,6 +7,7 @@
 export {
   isUserAllowed, isUserAllowedMain, addAllowedUser, removeAllowedUser, listAllowedUsers, isOpenAccess,
   getUserApiKey, getMainApiKey, setUserApiKey, removeUserApiKey, hasApiKey, hasPersonalApiKey,
+  getUserGofileToken, setUserGofileToken, removeUserGofileToken, hasGofileToken,
   setCachedPlan, getCachedPlan,
   setPrivateChatId, getPrivateChatId, updateTrackedItemId,
   cleanApiKey,
