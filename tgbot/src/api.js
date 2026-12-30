@@ -10,6 +10,48 @@ const BASE_URL = (process.env.TORBOX_API_BASE || 'https://api.torbox.app').repla
 const API_VERSION = process.env.TORBOX_API_VERSION || 'v1';
 const API_ROOT = `${BASE_URL}/${API_VERSION}`;
 
+// Sliding-window rate limiter per TorBox API key (prevents accidental abuse / bans)
+const RATE_WINDOW_MS = 60_000;
+const MAX_CALLS_PER_MIN = Math.max(
+  1,
+  parseInt(process.env.TORBOX_MAX_CALLS_PER_MIN || '20', 10) || 20
+);
+const apiCallBuckets = new Map(); // apiKey -> number[] (timestamps)
+
+function enforceRateLimit(token) {
+  const key = token || '__default__';
+  const now = Date.now();
+  const cutoff = now - RATE_WINDOW_MS;
+  let timestamps = apiCallBuckets.get(key) || [];
+  timestamps = timestamps.filter((ts) => ts > cutoff);
+
+  if (timestamps.length >= MAX_CALLS_PER_MIN) {
+    const oldest = timestamps[0];
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + RATE_WINDOW_MS - now) / 1000));
+    const err = new Error(
+      `⏳ Rate limit reached (${MAX_CALLS_PER_MIN} TorBox API calls/min). Please wait ${retryAfterSec}s and try again.`
+    );
+    err.isRateLimit = true;
+    err.retryAfterSec = retryAfterSec;
+    apiCallBuckets.set(key, timestamps);
+    throw err;
+  }
+
+  timestamps.push(now);
+  apiCallBuckets.set(key, timestamps);
+}
+
+export function getRateLimitStatus(apiKey) {
+  const key = cleanApiKey(apiKey) || '__default__';
+  const cutoff = Date.now() - RATE_WINDOW_MS;
+  const recent = (apiCallBuckets.get(key) || []).filter((ts) => ts > cutoff);
+  return {
+    used: recent.length,
+    limit: MAX_CALLS_PER_MIN,
+    remaining: Math.max(0, MAX_CALLS_PER_MIN - recent.length),
+  };
+}
+
 export function createApiClient(apiKey) {
   const token = cleanApiKey(apiKey);
   const client = axios.create({
@@ -21,6 +63,27 @@ export function createApiClient(apiKey) {
     },
     timeout: 30000,
   });
+
+  // Enforce sliding-window limit on every outgoing TorBox API call
+  client.interceptors.request.use((config) => {
+    enforceRateLimit(token);
+    return config;
+  });
+
+  // Clean error message if TorBox itself responds with HTTP 429
+  client.interceptors.response.use(
+    (res) => res,
+    (err) => {
+      if (err?.response?.status === 429) {
+        const retry = err.response.headers?.['retry-after'];
+        err.isRateLimit = true;
+        err.message = retry
+          ? `⏳ TorBox rate limit (429). Please wait ${retry}s and try again.`
+          : '⏳ TorBox rate limit (429). Please slow down and try again shortly.';
+      }
+      return Promise.reject(err);
+    }
+  );
 
   return {
     // ── User ────────────────────────────────────────────────

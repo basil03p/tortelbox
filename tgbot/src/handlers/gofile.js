@@ -542,6 +542,13 @@ function startJobPoller(bot, chatId, messageId, userId, jobId, meta) {
         return;
       }
     } catch (err) {
+      if (err?.isRateLimit) {
+        // Rate limit hit — try again on next 30s tick without noisy edits
+        const timer = setTimeout(tick, POLL_INTERVAL_MS);
+        if (typeof timer.unref === 'function') timer.unref();
+        activePollers.set(key, timer);
+        return;
+      }
       const httpStatus = err.response?.status;
       // Job was deleted or cancelled
       if (httpStatus === 404) {
