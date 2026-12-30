@@ -265,12 +265,18 @@ export async function handleTorrentDl(bot, chatId, torrentId, fileIdOrZip, userI
     const link = extractDownloadUrl(result);
 
     if (link && typeof link === 'string') {
+      const gofileBtn = { text: '📤 Upload to Gofile.io ⚡', callback_data: `gofile:torrent:${torrentId}` };
       await bot.editMessageText(
         `🔗 <b>Your Download Link</b>\n\n` +
         `⚠️ <i>This link is for YOU only. Do not share it.</i>\n\n` +
         `${escapeHtml(link)}\n\n` +
         `🕐 <i>Link expires after use or in ~1 hour</i>`,
-        { chat_id: targetChat, message_id: loading.message_id, parse_mode: 'HTML' }
+        {
+          chat_id: targetChat,
+          message_id: loading.message_id,
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard: [[gofileBtn]] },
+        }
       );
     } else {
       const reason = result?.detail || result?.error || 'Could not generate link';

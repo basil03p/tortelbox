@@ -252,6 +252,7 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
                   { text: '📁 All Files List', callback_data: `torrent_files:${itemId}` },
                 ],
                 [{ text: '🔄 Refresh ZIP Link', callback_data: `getlink:torrent:${itemId}:zip` }],
+                [{ text: '📤 Upload to Gofile.io ⚡', callback_data: `gofile:torrent:${itemId}` }],
               ],
             },
           });
@@ -299,6 +300,7 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
               { text: '📁 All Files List', callback_data: `torrent_files:${itemId}` },
             ],
             [{ text: '🔄 Refresh Direct Links', callback_data: `getlink:torrent:${itemId}` }],
+            [{ text: '📤 Upload to Gofile.io ⚡', callback_data: `gofile:torrent:${itemId}` }],
           ],
         };
 
@@ -322,7 +324,10 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
             chat_id: targetChat, message_id: loading.message_id,
             parse_mode: 'HTML',
             reply_markup: {
-              inline_keyboard: [[{ text: '🔄 Refresh Link', callback_data: `getlink:torrent:${itemId}` }]],
+              inline_keyboard: [
+                [{ text: '🔄 Refresh Link', callback_data: `getlink:torrent:${itemId}` }],
+                [{ text: '📤 Upload to Gofile.io ⚡', callback_data: `gofile:torrent:${itemId}` }],
+              ],
             },
           });
           return;

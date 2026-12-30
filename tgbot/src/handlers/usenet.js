@@ -181,9 +181,15 @@ export async function handleUsenetDl(bot, chatId, usenetId, fileIdOrZip, userId)
     }
 
     if (link && typeof link === 'string') {
+      const gofileBtn = { text: '📤 Upload to Gofile.io ⚡', callback_data: `gofile:usenet:${usenetId}` };
       await bot.editMessageText(
         `🔗 <b>Your Usenet Download Link</b>\n\n⚠️ <i>For your eyes only — do not share.</i>\n\n${escapeHtml(link)}\n\n🕐 <i>Expires in ~1 hour</i>`,
-        { chat_id: targetChat, message_id: loading.message_id, parse_mode: 'HTML' }
+        {
+          chat_id: targetChat,
+          message_id: loading.message_id,
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard: [[gofileBtn]] },
+        }
       );
     } else {
       await bot.editMessageText(`❌ ${escapeHtml(result?.detail || result?.error || 'Could not generate link.')}`,
