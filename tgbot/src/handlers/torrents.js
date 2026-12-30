@@ -23,7 +23,7 @@ export async function handleTorrentList(bot, msg, page = 0) {
 
   try {
     const api = createApiClient(apiKey);
-    const data = await api.getTorrentList();
+    const data = await api.getTorrentList(false, false);
     const userItemIds = await getUserTrackedItemIds(userId, 'torrent');
 
     const allTorrents = data?.data || [];

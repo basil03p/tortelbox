@@ -30,7 +30,7 @@ export async function handleWebDlList(bot, msg, page = 0) {
   const loading = await bot.sendMessage(chatId, '⏳ Fetching web downloads…');
   try {
     const api = createApiClient(apiKey);
-    const data = await api.getWebDlList();
+    const data = await api.getWebDlList(false, false);
     const userItemIds = await getUserTrackedItemIds(userId, 'webdl');
 
     const allItems = data?.data || [];
@@ -75,9 +75,13 @@ export async function handleWebDlInfo(bot, chatId, webdlId, userId) {
   const apiKey = getUserApiKey(userId);
   try {
     const api = createApiClient(apiKey);
-    const data = await api.getWebDlList(true);
-    const items = data?.data || [];
-    const w = items.find((x) => String(x.id) === String(webdlId));
+    const single = await api.getWebDlById(Number(webdlId)).catch(() => null);
+    let w = single?.data && !Array.isArray(single.data) ? single.data : null;
+    if (!w) {
+      const data = await api.getWebDlList(true, false);
+      const items = data?.data || [];
+      w = items.find((x) => String(x.id) === String(webdlId));
+    }
     if (!w) { await bot.sendMessage(chatId, '❌ Web download not found.'); return; }
 
     const status = w.download_state || w.status || 'unknown';

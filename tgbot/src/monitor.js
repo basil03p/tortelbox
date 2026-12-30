@@ -56,100 +56,45 @@ async function checkActiveDownloads() {
     try {
       const api = createApiClient(api_key);
 
-      // Batch: group items by type
-      const torrents = items.filter(i => i.type === 'torrent');
-      const usnets   = items.filter(i => i.type === 'usenet');
-      const webdls   = items.filter(i => i.type === 'webdl');
+      // Single server-side combined request without bulky files arrays
+      const combinedRes = await api.getDownloadList({ bypassCache: true, files: false }).catch(() => null);
+      const combinedList = Array.isArray(combinedRes?.data) ? combinedRes.data : [];
 
-      if (torrents.length) {
-        const res = await api.getTorrentList(true).catch(() => null);
-        const list = res?.data || [];
-        for (const t of torrents) {
+      const groups = [
+        { type: 'torrent', tracked: items.filter(i => i.type === 'torrent'), matchByHash: true },
+        { type: 'usenet',  tracked: items.filter(i => i.type === 'usenet'),  matchByHash: true },
+        { type: 'webdl',   tracked: items.filter(i => i.type === 'webdl'),   matchByHash: false },
+      ];
+
+      for (const { type, tracked, matchByHash } of groups) {
+        if (!tracked.length) continue;
+        const list = combinedList.filter(x => x.download_type === type);
+        for (const item of tracked) {
           const found = list.find(x =>
-            String(x.id) === String(t.item_id) ||
-            (x.hash && String(x.hash).toLowerCase() === String(t.item_id).toLowerCase()) ||
-            (x.name && t.name && x.name === t.name)
+            String(x.id) === String(item.item_id) ||
+            (matchByHash && x.hash && String(x.hash).toLowerCase() === String(item.item_id).toLowerCase()) ||
+            (x.name && item.name && x.name === item.name)
           );
           if (!found) continue;
 
-          if (found.id && String(found.id) !== String(t.item_id)) {
-            await updateTrackedItemId(userId, t.item_id, found.id, 'torrent');
-            t.item_id = found.id;
+          if (matchByHash && found.id && String(found.id) !== String(item.item_id)) {
+            await updateTrackedItemId(userId, item.item_id, found.id, type);
+            item.item_id = found.id;
           }
 
           const state = getDownloadStateInfo(found);
-          const cleanName = resolveCleanDownloadName(found, t.name, null);
-          if (cleanName && cleanName !== t.name) {
-            t.name = cleanName;
-            await updateTrackedName(userId, t.item_id, 'torrent', cleanName).catch(() => {});
+          const cleanName = resolveCleanDownloadName(found, item.name, null);
+          if (cleanName && cleanName !== item.name) {
+            item.name = cleanName;
+            await updateTrackedName(userId, item.item_id, type, cleanName).catch(() => {});
           }
 
           if (state.isReady) {
-            await updateDownloadStatus(userId, t.item_id, 'torrent', state.status || 'completed', true, cleanName || t.name);
+            await updateDownloadStatus(userId, item.item_id, type, state.status || 'completed', true, cleanName || item.name);
           } else if (state.isFailed) {
-            await updateDownloadStatus(userId, t.item_id, 'torrent', 'failed: ' + (state.status || 'error'), true, cleanName || t.name);
+            await updateDownloadStatus(userId, item.item_id, type, 'failed: ' + (state.status || 'error'), true, cleanName || item.name);
           } else {
-            await updateDownloadStatus(userId, t.item_id, 'torrent', state.status, false, cleanName || t.name);
-          }
-        }
-      }
-
-      if (usnets.length) {
-        const res = await api.getUsenetList(true).catch(() => null);
-        const list = res?.data || [];
-        for (const u of usnets) {
-          const found = list.find(x =>
-            String(x.id) === String(u.item_id) ||
-            (x.hash && String(x.hash).toLowerCase() === String(u.item_id).toLowerCase()) ||
-            (x.name && u.name && x.name === u.name)
-          );
-          if (!found) continue;
-
-          if (found.id && String(found.id) !== String(u.item_id)) {
-            await updateTrackedItemId(userId, u.item_id, found.id, 'usenet');
-            u.item_id = found.id;
-          }
-
-          const state = getDownloadStateInfo(found);
-          const cleanName = resolveCleanDownloadName(found, u.name, null);
-          if (cleanName && cleanName !== u.name) {
-            u.name = cleanName;
-            await updateTrackedName(userId, u.item_id, 'usenet', cleanName).catch(() => {});
-          }
-
-          if (state.isReady) {
-            await updateDownloadStatus(userId, u.item_id, 'usenet', state.status || 'completed', true, cleanName || u.name);
-          } else if (state.isFailed) {
-            await updateDownloadStatus(userId, u.item_id, 'usenet', 'failed: ' + (state.status || 'error'), true, cleanName || u.name);
-          } else {
-            await updateDownloadStatus(userId, u.item_id, 'usenet', state.status, false, cleanName || u.name);
-          }
-        }
-      }
-
-      if (webdls.length) {
-        const res = await api.getWebDlList(true).catch(() => null);
-        const list = res?.data || [];
-        for (const w of webdls) {
-          const found = list.find(x =>
-            String(x.id) === String(w.item_id) ||
-            (x.name && w.name && x.name === w.name)
-          );
-          if (!found) continue;
-
-          const state = getDownloadStateInfo(found);
-          const cleanName = resolveCleanDownloadName(found, w.name, null);
-          if (cleanName && cleanName !== w.name) {
-            w.name = cleanName;
-            await updateTrackedName(userId, w.item_id, 'webdl', cleanName).catch(() => {});
-          }
-
-          if (state.isReady) {
-            await updateDownloadStatus(userId, w.item_id, 'webdl', state.status || 'completed', true, cleanName || w.name);
-          } else if (state.isFailed) {
-            await updateDownloadStatus(userId, w.item_id, 'webdl', 'failed: ' + (state.status || 'error'), true, cleanName || w.name);
-          } else {
-            await updateDownloadStatus(userId, w.item_id, 'webdl', state.status, false, cleanName || w.name);
+            await updateDownloadStatus(userId, item.item_id, type, state.status, false, cleanName || item.name);
           }
         }
       }

@@ -115,6 +115,9 @@ async function fetchDownloadItem(api, type, itemId) {
     const list = await api.getUsenetList(true).catch(() => null);
     return (list?.data || []).find((x) => String(x.id) === String(itemId)) || null;
   }
+  const details = await api.getWebDlById(idNum).catch(() => null);
+  const w = details?.data;
+  if (w && !Array.isArray(w)) return w;
   const list = await api.getWebDlList(true).catch(() => null);
   return (list?.data || []).find((x) => String(x.id) === String(itemId)) || null;
 }

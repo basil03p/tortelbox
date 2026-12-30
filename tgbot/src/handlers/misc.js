@@ -2,7 +2,8 @@
 // Handlers: Search, Notifications, Queued, RSS — HTML formatted
 // ============================================================
 import { createApiClient } from '../api.js';
-import { getUserApiKey, getCachedPlan, checkPlanFeature } from '../session.js';
+import { getUserApiKey, getCachedPlan, checkPlanFeature, hasPersonalApiKey } from '../session.js';
+import { getUserTrackedItemIds } from '../db.js';
 import {
   formatBytes, formatDate, truncate, escapeHtml,
   paginate, paginationKeyboard,
@@ -18,37 +19,55 @@ export async function handleSearch(bot, chatId, query, userId) {
   try {
     const api = createApiClient(apiKey);
     const result = await api.search(query);
-    const results = result?.data || [];
+    let results = Array.isArray(result?.data) ? result.data : [];
+
+    // Shared-account isolation: only show downloads tracked for this user
+    const adminId = process.env.BOT_ADMIN_ID ? String(process.env.BOT_ADMIN_ID).trim() : null;
+    const isUserAdmin = adminId && String(userId) === adminId;
+    if (!isUserAdmin && !hasPersonalApiKey(userId)) {
+      const [tIds, uIds, wIds] = await Promise.all([
+        getUserTrackedItemIds(userId, 'torrent'),
+        getUserTrackedItemIds(userId, 'usenet'),
+        getUserTrackedItemIds(userId, 'webdl'),
+      ]);
+      results = results.filter((r) => {
+        const dt = r.download_type || r.type || 'torrent';
+        const idStr = String(r.id);
+        const hStr = r.hash ? String(r.hash).toLowerCase() : null;
+        if (dt === 'torrent') return tIds.has(idStr) || (hStr && tIds.has(hStr));
+        if (dt === 'usenet') return uIds.has(idStr) || (hStr && uIds.has(hStr));
+        if (dt === 'webdl') return wIds.has(idStr);
+        return false;
+      });
+    }
 
     if (!results.length) {
-      await bot.editMessageText('📭 No results found. Try different keywords.', { chat_id: chatId, message_id: loading.message_id });
+      await bot.editMessageText('📭 No matching downloads found. Try different keywords.', { chat_id: chatId, message_id: loading.message_id });
       return;
     }
 
-    const { items, page: p, totalPages, total } = paginate(results, 0, PAGE_SIZE);
-    let text = `🔍 <b>"${escapeHtml(query)}"</b> — ${total} results\n\n`;
+    const { items, totalPages, total } = paginate(results, 0, PAGE_SIZE);
+    let text = `🔍 <b>"${escapeHtml(query)}"</b> — ${total} match${total === 1 ? '' : 'es'}\n\n`;
 
     for (const r of items) {
-      const name  = truncate(r.name || r.title || '—', 40);
-      const size  = r.size ? formatBytes(r.size) : '—';
-      const seeds = r.seeds  != null ? ` 🌱${r.seeds}` : '';
-      const peers = r.peers  != null ? ` 👥${r.peers}` : '';
-      const type  = r.type   || r.category || '';
+      const name   = truncate(r.name || r.title || '—', 45);
+      const size   = r.size ? formatBytes(r.size) : '—';
+      const seeds  = r.seeds  != null ? ` 🌱${r.seeds}` : '';
+      const peers  = r.peers  != null ? ` 👥${r.peers}` : '';
+      const type   = r.download_type || r.type || r.category || '';
+      const state  = r.download_state || r.status || '';
       const cached = r.cached ? ' ⚡' : '';
+      const emoji  = { torrent: '🧲', usenet: '📰', webdl: '🌐' }[type] || '📄';
 
-      text += `${cached}📄 <b>${escapeHtml(name)}</b>\n`;
-      if (type) text += `  📂 ${escapeHtml(type)} | `;
-      else text += `  `;
-      text += `📦 ${escapeHtml(size)}${escapeHtml(seeds)}${escapeHtml(peers)}\n`;
-      if (r.magnet) {
-        const shortHash = r.magnet.match(/btih:([a-fA-F0-9]+)/i)?.[1]?.substring(0, 12) || '…';
-        text += `  🔑 <code>${escapeHtml(shortHash)}…</code>\n`;
-      }
-      text += '\n';
+      text += `${emoji}${cached} <b>${escapeHtml(name)}</b>\n`;
+      text += `  🆔 <code>${escapeHtml(r.id)}</code>`;
+      if (type) text += ` | ${escapeHtml(type)}`;
+      if (state) text += ` | ${escapeHtml(state)}`;
+      text += `\n  📦 ${escapeHtml(size)}${escapeHtml(seeds)}${escapeHtml(peers)}\n\n`;
     }
 
     if (totalPages > 1) {
-      text += `<i>Page 1 of ${totalPages} — use /search again to see more</i>`;
+      text += `<i>Showing first ${items.length} of ${total} — narrow keywords to see more</i>`;
     }
 
     await bot.editMessageText(text, {
@@ -194,13 +213,17 @@ export async function handleRssFeeds(bot, msg) {
 
     for (const f of feeds) {
       const name   = truncate(f.name || f.url || '—', 35);
-      const active = f.active !== false;
+      const stateStr = String(f.state || f.status || '').toLowerCase();
+      const active = stateStr ? !stateStr.includes('pause') : f.active !== false;
       text += `${active ? '🟢' : '⏸'} <b>${escapeHtml(name)}</b>\n`;
-      text += `  🆔 <code>${f.id}</code>\n`;
+      text += `  🆔 <code>${f.id}</code>`;
+      if (f.state || f.status) text += ` | ${escapeHtml(f.state || f.status)}`;
+      text += `\n`;
       if (f.url) text += `  🔗 <code>${escapeHtml(truncate(f.url, 50))}</code>\n`;
       text += '\n';
       rowBtns.push([
         { text: `${active ? '⏸ Pause' : '▶ Resume'}`, callback_data: `rss_ctrl:${f.id}:${active ? 'pause' : 'resume'}` },
+        { text: '🔄 Update', callback_data: `rss_ctrl:${f.id}:update` },
         { text: '🗑 Delete', callback_data: `rss_ctrl:${f.id}:delete` },
       ]);
     }

@@ -30,7 +30,7 @@ export async function handleUsenetList(bot, msg, page = 0) {
   const loading = await bot.sendMessage(chatId, '⏳ Fetching usenet downloads…');
   try {
     const api = createApiClient(apiKey);
-    const data = await api.getUsenetList(true);
+    const data = await api.getUsenetList(true, null, false);
     const userItemIds = await getUserTrackedItemIds(userId, 'usenet');
 
     const allItems = data?.data || [];
@@ -78,9 +78,16 @@ export async function handleUsenetInfo(bot, chatId, usenetId, userId) {
   const apiKey = getUserApiKey(userId);
   try {
     const api = createApiClient(apiKey);
-    const data = await api.getUsenetList(true);
-    const items = data?.data || [];
-    const u = items.find((x) => String(x.id) === String(usenetId) || (x.hash && String(x.hash) === String(usenetId)));
+    let u = null;
+    if (/^\d+$/.test(String(usenetId))) {
+      const single = await api.getUsenetById(Number(usenetId)).catch(() => null);
+      if (single?.data && !Array.isArray(single.data)) u = single.data;
+    }
+    if (!u) {
+      const data = await api.getUsenetList(true, null, false);
+      const items = data?.data || [];
+      u = items.find((x) => String(x.id) === String(usenetId) || (x.hash && String(x.hash) === String(usenetId)));
+    }
     if (!u) { await bot.sendMessage(chatId, '❌ Usenet download not found.'); return; }
 
     const stateInfo = getDownloadStateInfo(u);

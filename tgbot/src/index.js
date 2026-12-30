@@ -161,41 +161,27 @@ export async function findDownloadType(userId, itemId) {
     if (tracked?.type) return tracked.type;
   } catch (_) {}
 
-  // 2. Query TorBox API with user's key
+  // 2. Query TorBox single-item endpoints in parallel (no files blobs)
   const apiKey = getUserApiKey(userId);
   if (!apiKey) return 'torrent';
 
-  try {
-    const api = createApiClient(apiKey);
-    // Torrents check
-    const tRes = await api.getTorrentById(Number(cleanId)).catch(() => null);
-    const tData = tRes?.data;
-    if (tData) {
-      if (String(tData.id) === cleanId) return 'torrent';
-      if (Array.isArray(tData) && tData.some((x) => String(x.id) === cleanId)) return 'torrent';
-    }
-  } catch (_) {}
+  const idNum = Number(cleanId);
+  const api = createApiClient(apiKey);
+  const [tRes, uRes, wRes] = await Promise.all([
+    api.getTorrentById(idNum, { files: false }).catch(() => null),
+    api.getUsenetById(idNum, { files: false }).catch(() => null),
+    api.getWebDlById(idNum, { files: false }).catch(() => null),
+  ]);
 
-  try {
-    const api = createApiClient(apiKey);
-    // Usenet check
-    const uRes = await api.getUsenetById(Number(cleanId)).catch(() => null);
-    const uData = uRes?.data;
-    if (uData) {
-      if (String(uData.id) === cleanId) return 'usenet';
-      if (Array.isArray(uData) && uData.some((x) => String(x.id) === cleanId)) return 'usenet';
-    }
-  } catch (_) {}
-
-  try {
-    const api = createApiClient(apiKey);
-    // WebDL check
-    const wRes = await api.getWebDlList(true).catch(() => null);
-    const wList = wRes?.data;
-    if (Array.isArray(wList) && wList.some((x) => String(x.id) === cleanId)) {
-      return 'webdl';
-    }
-  } catch (_) {}
+  if (tRes?.data && (String(tRes.data.id) === cleanId || (Array.isArray(tRes.data) && tRes.data.some((x) => String(x.id) === cleanId)))) {
+    return 'torrent';
+  }
+  if (uRes?.data && (String(uRes.data.id) === cleanId || (Array.isArray(uRes.data) && uRes.data.some((x) => String(x.id) === cleanId)))) {
+    return 'usenet';
+  }
+  if (wRes?.data && (String(wRes.data.id) === cleanId || (Array.isArray(wRes.data) && wRes.data.some((x) => String(x.id) === cleanId)))) {
+    return 'webdl';
+  }
 
   return 'torrent';
 }
@@ -264,19 +250,22 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
       }
 
       if (files.length > 1) {
-        // Multi-file: generate direct file links ONLY (NO ZIP link in text)
+        // Multi-file: single server-side batch link request (1 API call instead of 5)
         const topFiles = files.slice(0, 5);
-        const fileLinkPromises = topFiles.map((f) =>
-          api.requestTorrentDl(Number(itemId), f.id, false).catch(() => null)
-        );
-        const fileLinkResults = await Promise.all(fileLinkPromises);
+        const batchRes = await api.requestTorrentDlBatch(Number(itemId), topFiles.map((f) => f.id)).catch(() => null);
+        const batchMap = new Map();
+        if (Array.isArray(batchRes?.data)) {
+          for (const entry of batchRes.data) {
+            if (entry?.success && entry?.url) batchMap.set(String(entry.file_id), entry.url);
+          }
+        }
 
         let text = `📂 <b>Multiple Files Detected (${files.length} Files)</b>\n`;
         text += `📋 <b>Torrent:</b> ${escapeHtml(truncate(name, 40))}\n\n`;
 
         text += `📄 <b>Individual Direct File Links:</b>\n`;
         topFiles.forEach((f, idx) => {
-          const flink = extractDownloadUrl(fileLinkResults[idx]);
+          const flink = batchMap.get(String(f.id)) || null;
           const fname = truncate(f.name || f.short_name || `File ${idx + 1}`, 35);
           const fsize = formatBytes(f.size);
           text += `<b>${idx + 1}. ${escapeHtml(fname)}</b> (${escapeHtml(fsize)})\n`;
@@ -364,19 +353,22 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
       }
 
       if (files.length > 1) {
-        // Multi-file Usenet: generate direct file links
+        // Multi-file Usenet: single server-side batch link request
         const topFiles = files.slice(0, 5);
-        const fileLinkPromises = topFiles.map((f) =>
-          api.requestUsenetDl(Number(itemId), f.id, false).catch(() => null)
-        );
-        const fileLinkResults = await Promise.all(fileLinkPromises);
+        const batchRes = await api.requestUsenetDlBatch(Number(itemId), topFiles.map((f) => f.id)).catch(() => null);
+        const batchMap = new Map();
+        if (Array.isArray(batchRes?.data)) {
+          for (const entry of batchRes.data) {
+            if (entry?.success && entry?.url) batchMap.set(String(entry.file_id), entry.url);
+          }
+        }
 
         let text = `📂 <b>Multiple Files Detected (${files.length} Files)</b>\n`;
         text += `📋 <b>Usenet:</b> ${escapeHtml(truncate(name, 40))}\n\n`;
 
         text += `📄 <b>Individual Direct File Links:</b>\n`;
         topFiles.forEach((f, idx) => {
-          const flink = extractDownloadUrl(fileLinkResults[idx]);
+          const flink = batchMap.get(String(f.id)) || null;
           const fname = truncate(f.name || f.short_name || `File ${idx + 1}`, 35);
           const fsize = formatBytes(f.size);
           text += `<b>${idx + 1}. ${escapeHtml(fname)}</b> (${escapeHtml(fsize)})\n`;
@@ -481,41 +473,17 @@ async function handleMyDownloads(bot, msg, page = 0, editMessageId = null) {
     if (apiKey) {
       try {
         const api = createApiClient(apiKey);
-        const plan = getCachedPlan(userId);
-        const [tRes, uRes, wRes] = await Promise.all([
-          api.getTorrentList(true).catch(() => ({ data: [] })),
-          (plan === null || plan >= 1) ? api.getUsenetList(true).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
-          (plan === null || plan >= 1) ? api.getWebDlList(true).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
-        ]);
+        const combinedRes = await api.getDownloadList({ bypassCache: true, files: false }).catch(() => ({ data: [] }));
+        const allItems = Array.isArray(combinedRes?.data) ? combinedRes.data : [];
 
-        for (const t of (tRes?.data || [])) {
-          if (t.id) {
-            const clean = resolveCleanDownloadName(t, t.name);
-            await trackDownload(userId, t.id, 'torrent', clean);
-            const isReady = t.download_finished || t.cached || t.progress >= 1 || String(t.download_state || '').toLowerCase().includes('complete');
-            if (isReady) {
-              await updateDownloadStatus(userId, t.id, 'torrent', 'completed', true, clean);
-            }
-          }
-        }
-        for (const u of (uRes?.data || [])) {
-          if (u.id) {
-            const clean = resolveCleanDownloadName(u, u.name);
-            await trackDownload(userId, u.id, 'usenet', clean);
-            const isReady = u.download_finished || u.progress >= 1 || String(u.download_state || '').toLowerCase().includes('complete');
-            if (isReady) {
-              await updateDownloadStatus(userId, u.id, 'usenet', 'completed', true, clean);
-            }
-          }
-        }
-        for (const w of (wRes?.data || [])) {
-          if (w.id) {
-            const clean = resolveCleanDownloadName(w, w.name);
-            await trackDownload(userId, w.id, 'webdl', clean);
-            const isReady = w.download_finished || w.progress >= 1 || String(w.download_state || '').toLowerCase().includes('complete');
-            if (isReady) {
-              await updateDownloadStatus(userId, w.id, 'webdl', 'completed', true, clean);
-            }
+        for (const item of allItems) {
+          const dt = item.download_type;
+          if (!item.id || !dt) continue;
+          const clean = resolveCleanDownloadName(item, item.name);
+          await trackDownload(userId, item.id, dt, clean);
+          const isReady = item.download_finished || (dt === 'torrent' && item.cached) || item.progress >= 1 || String(item.download_state || '').toLowerCase().includes('complete');
+          if (isReady) {
+            await updateDownloadStatus(userId, item.id, dt, 'completed', true, clean);
           }
         }
       } catch (_) {}
@@ -593,21 +561,20 @@ async function handleStatus(bot, msg) {
 
   try {
     const api = createApiClient(apiKey);
-    const plan = getCachedPlan(userId);
 
-    const [torrentRes, usenetRes, webdlRes, userTorrents, userUsenets, userWebdls] = await Promise.all([
-      api.getTorrentList(true).catch(() => ({ data: [] })),
-      (plan === null || plan >= 1) ? api.getUsenetList(true).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
-      (plan === null || plan >= 1) ? api.getWebDlList(true).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+    const [combinedRes, userTorrents, userUsenets, userWebdls] = await Promise.all([
+      api.getDownloadList({ bypassCache: true, files: false, active: true }).catch(() => ({ data: [] })),
       getUserTrackedItemIds(userId, 'torrent'),
       getUserTrackedItemIds(userId, 'usenet'),
       getUserTrackedItemIds(userId, 'webdl'),
     ]);
 
+    const combined = Array.isArray(combinedRes?.data) ? combinedRes.data : [];
+
     // STRICT: Only match downloads tracked for this specific user in MongoDB/SQLite
-    const torrents = (torrentRes?.data || []).filter(t => userTorrents.has(String(t.id)) || (t.hash && userTorrents.has(String(t.hash).toLowerCase())));
-    const usenets  = (usenetRes?.data || []).filter(u => userUsenets.has(String(u.id)) || (u.hash && userUsenets.has(String(u.hash).toLowerCase())));
-    const webdls   = (webdlRes?.data || []).filter(w => userWebdls.has(String(w.id)));
+    const torrents = combined.filter(t => t.download_type === 'torrent' && (userTorrents.has(String(t.id)) || (t.hash && userTorrents.has(String(t.hash).toLowerCase()))));
+    const usenets  = combined.filter(u => u.download_type === 'usenet'  && (userUsenets.has(String(u.id))  || (u.hash && userUsenets.has(String(u.hash).toLowerCase()))));
+    const webdls   = combined.filter(w => w.download_type === 'webdl'   && userWebdls.has(String(w.id)));
 
     const activeTorrents = torrents.filter(t => {
       const s = (t.download_state || t.status || '').toLowerCase();

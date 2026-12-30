@@ -41,17 +41,40 @@ export function createApiClient(apiKey) {
       return r.data;
     },
 
+    // ── Combined Downloads (Server-side merge/filter/search) ─
+    async getDownloadList({ bypassCache = false, files = false, active, cached, type, downloadState, offset, limit } = {}) {
+      const params = { bypass_cache: bypassCache, files };
+      if (active !== undefined && active !== null) params.active = active;
+      if (cached !== undefined && cached !== null) params.cached = cached;
+      if (type) params.type = type;
+      if (downloadState) params.download_state = downloadState;
+      if (offset !== undefined) params.offset = offset;
+      if (limit !== undefined) params.limit = limit;
+      const r = await client.get('/api/downloads/mylist', { params });
+      return r.data;
+    },
+
+    async searchDownloads(query, { type, cached, files = false, offset, limit } = {}) {
+      const params = { query, files };
+      if (type && type !== 'all') params.type = type;
+      if (cached !== undefined && cached !== null) params.cached = cached;
+      if (offset !== undefined) params.offset = offset;
+      if (limit !== undefined) params.limit = limit;
+      const r = await client.get('/api/downloads/search', { params });
+      return r.data;
+    },
+
     // ── Torrents ─────────────────────────────────────────────
-    async getTorrentList(bypassCache = false) {
+    async getTorrentList(bypassCache = false, files = true) {
       const r = await client.get('/api/torrents/mylist', {
-        params: { bypass_cache: bypassCache },
+        params: { bypass_cache: bypassCache, files },
       });
       return r.data;
     },
 
-    async getTorrentById(id) {
-      const r = await client.get('/api/torrents/mylist', {
-        params: { id, bypass_cache: true },
+    async getTorrentById(id, { bypassCache = true, files = true } = {}) {
+      const r = await client.get('/api/torrents/myitem', {
+        params: { id, bypass_cache: bypassCache, files },
       });
       return r.data;
     },
@@ -97,6 +120,15 @@ export function createApiClient(apiKey) {
       return r.data;
     },
 
+    async requestTorrentDlBatch(torrentId, fileIds = []) {
+      const r = await client.post(
+        '/api/torrents/requestdl/batch',
+        { file_ids: fileIds.map(Number) },
+        { params: { token, torrent_id: torrentId } }
+      );
+      return r.data;
+    },
+
     async checkCachedTorrent(hashes) {
       const hashList = Array.isArray(hashes) ? hashes.join(',') : hashes;
       const r = await client.get('/api/torrents/checkcached', {
@@ -106,21 +138,23 @@ export function createApiClient(apiKey) {
     },
 
     async searchTorrents(query) {
-      const r = await client.get('/api/torrents/search', { params: { query } });
+      const r = await client.get('/api/downloads/search', {
+        params: { query, type: 'torrent', files: false },
+      });
       return r.data;
     },
 
     // ── Usenet ───────────────────────────────────────────────
-    async getUsenetList(bypassCache = false, id = null) {
-      const params = { bypass_cache: bypassCache };
+    async getUsenetList(bypassCache = false, id = null, files = true) {
+      const params = { bypass_cache: bypassCache, files };
       if (id !== null && id !== undefined) params.id = id;
       const r = await client.get('/api/usenet/mylist', { params });
       return r.data;
     },
 
-    async getUsenetById(id) {
-      const r = await client.get('/api/usenet/mylist', {
-        params: { id, bypass_cache: true },
+    async getUsenetById(id, { bypassCache = true, files = true } = {}) {
+      const r = await client.get('/api/usenet/myitem', {
+        params: { id, bypass_cache: bypassCache, files },
       });
       return r.data;
     },
@@ -167,10 +201,26 @@ export function createApiClient(apiKey) {
       return r.data;
     },
 
+    async requestUsenetDlBatch(usenetId, fileIds = []) {
+      const r = await client.post(
+        '/api/usenet/requestdl/batch',
+        { file_ids: fileIds.map(Number) },
+        { params: { token, usenet_id: usenetId } }
+      );
+      return r.data;
+    },
+
     // ── Web Downloads ────────────────────────────────────────
-    async getWebDlList(bypassCache = false) {
+    async getWebDlList(bypassCache = false, files = true) {
       const r = await client.get('/api/webdl/mylist', {
-        params: { bypass_cache: bypassCache },
+        params: { bypass_cache: bypassCache, files },
+      });
+      return r.data;
+    },
+
+    async getWebDlById(id, { bypassCache = true, files = true } = {}) {
+      const r = await client.get('/api/webdl/myitem', {
+        params: { id, bypass_cache: bypassCache, files },
       });
       return r.data;
     },
@@ -207,11 +257,19 @@ export function createApiClient(apiKey) {
       const params = {
         token,
         web_id: webdlId,
-        webdl_id: webdlId,
         zip_link: zipLink ? 'true' : 'false',
       };
       if (fileId !== null && fileId !== undefined) params.file_id = fileId;
       const r = await client.get('/api/webdl/requestdl', { params });
+      return r.data;
+    },
+
+    async requestWebDlDlBatch(webdlId, fileIds = []) {
+      const r = await client.post(
+        '/api/webdl/requestdl/batch',
+        { file_ids: fileIds.map(Number) },
+        { params: { token, web_id: webdlId } }
+      );
       return r.data;
     },
 
@@ -232,15 +290,24 @@ export function createApiClient(apiKey) {
 
     // ── RSS Feeds ─────────────────────────────────────────────
     async getRssFeeds() {
-      const r = await client.get('/api/rss/myfeeds');
+      const r = await client.get('/api/rss/getfeeds');
       return r.data;
     },
-    async addRssFeed(url) {
-      const r = await client.post('/api/rss/addfeed', { url });
+    async addRssFeed(url, name = null) {
+      let feedName = (name || '').trim();
+      if (!feedName) {
+        try {
+          const parsed = new URL(url);
+          feedName = parsed.hostname.replace(/^www\./, '') || 'RSS Feed';
+        } catch {
+          feedName = 'RSS Feed';
+        }
+      }
+      const r = await client.post('/api/rss/addrss', { url, name: feedName });
       return r.data;
     },
     async controlRssFeed(feedId, operation) {
-      const r = await client.post('/api/rss/controlfeed', { feed_id: feedId, operation });
+      const r = await client.post('/api/rss/controlrss', { rss_feed_id: Number(feedId), operation });
       return r.data;
     },
 
@@ -254,9 +321,11 @@ export function createApiClient(apiKey) {
       return r.data;
     },
 
-    // ── Search ────────────────────────────────────────────────
+    // ── Search (Server-side across all download types) ────────
     async search(query, type = 'all') {
-      const r = await client.get('/api/search/all', { params: { query, type } });
+      const params = { query, files: false };
+      if (type && type !== 'all') params.type = type;
+      const r = await client.get('/api/downloads/search', { params });
       return r.data;
     },
 
