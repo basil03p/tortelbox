@@ -46,7 +46,7 @@ export async function handleTorrentList(bot, msg, page = 0) {
       const pct = t.progress != null ? t.progress * 100 : 0;
       const status = t.download_state || t.status || 'unknown';
       const cleanName = resolveCleanDownloadName(t, t.name);
-      const name = truncate(cleanName, 35);
+      const name = cleanName;
       const size = formatBytes(t.size);
       const isCached = status.toLowerCase().includes('cached') || status.toLowerCase().includes('complete');
 
@@ -195,7 +195,7 @@ export async function handleTorrentFiles(bot, chatId, torrentId, userId, page = 
     const commonPrefixLen = getCommonPrefixLength(pageFiles.map((f) => f.short_name || f.name || ''));
 
     const cleanFilesName = resolveCleanDownloadName(t, t?.name || 'Torrent');
-    let text = `📁 <b>${escapeHtml(truncate(cleanFilesName, 50))}</b>\n`;
+    let text = `📁 <b>${escapeHtml(cleanFilesName)}</b>\n`;
     text += `📄 Files: <b>${files.length}</b> • Page: <b>${p + 1}/${totalPages}</b>\n\n`;
     const btns = [];
 

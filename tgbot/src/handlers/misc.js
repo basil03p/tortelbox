@@ -50,7 +50,7 @@ export async function handleSearch(bot, chatId, query, userId) {
     let text = `🔍 <b>"${escapeHtml(query)}"</b> — ${total} match${total === 1 ? '' : 'es'}\n\n`;
 
     for (const r of items) {
-      const name   = truncate(r.name || r.title || '—', 45);
+      const name   = r.name || r.title || '—';
       const size   = r.size ? formatBytes(r.size) : '—';
       const seeds  = r.seeds  != null ? ` 🌱${r.seeds}` : '';
       const peers  = r.peers  != null ? ` 👥${r.peers}` : '';
@@ -163,7 +163,7 @@ export async function handleQueued(bot, msg, type = 'torrent') {
 
     let text = `🔜 <b>Queued ${type.charAt(0).toUpperCase() + type.slice(1)}s</b> (${items.length})\n\n`;
     for (const q of items.slice(0, 10)) {
-      const name = truncate(q.name || q.hash || '—', 35);
+      const name = q.name || q.hash || '—';
       text += `📋 <b>${escapeHtml(name)}</b>\n`;
       text += `  🆔 <code>${q.id}</code> | ⏳ Pos: ${q.queue_position ?? '—'}\n\n`;
     }
@@ -212,7 +212,7 @@ export async function handleRssFeeds(bot, msg) {
     const rowBtns = [];
 
     for (const f of feeds) {
-      const name   = truncate(f.name || f.url || '—', 35);
+      const name   = f.name || f.url || '—';
       const stateStr = String(f.state || f.status || '').toLowerCase();
       const active = stateStr ? !stateStr.includes('pause') : f.active !== false;
       text += `${active ? '🟢' : '⏸'} <b>${escapeHtml(name)}</b>\n`;

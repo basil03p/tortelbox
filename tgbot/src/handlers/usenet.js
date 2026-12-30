@@ -53,7 +53,7 @@ export async function handleUsenetList(bot, msg, page = 0) {
       const rawPct = u.progress != null ? u.progress : 0;
       const pct = rawPct > 1 ? rawPct : rawPct * 100;
       const cleanName = resolveCleanDownloadName(u, u.name);
-      const name = truncate(cleanName, 35);
+      const name = cleanName;
       text += `${statusEmoji(stateInfo.status)} <b>${escapeHtml(name)}</b>\n`;
       text += `  🆔 <code>${u.id}</code> | ${escapeHtml(stateInfo.status)} | ${escapeHtml(formatBytes(u.size))}\n`;
       text += `  <code>${progressBar(pct)}</code>\n`;
@@ -242,7 +242,7 @@ export async function handleAddNzbLink(bot, chatId, url, userId) {
       };
       await bot.editMessageText(
         `⚡ <b>Usenet Download Ready! (Instant/Cached)</b>\n\n` +
-        `📰 <b>Name:</b> ${escapeHtml(truncate(cleanName, 40))}\n` +
+        `📰 <b>Name:</b> ${escapeHtml(cleanName)}\n` +
         `🆔 <b>Usenet ID:</b> <code>${usenetId}</code>\n\n` +
         `🎉 <i>Content is ready on TorBox! Tap below to get your private download link.</i>`,
         { chat_id: chatId, message_id: loading.message_id, parse_mode: 'HTML', reply_markup: replyMarkup }
@@ -262,7 +262,7 @@ export async function handleAddNzbLink(bot, chatId, url, userId) {
     await bot.editMessageText(
       ok
         ? `✅ <b>Usenet Download Added!</b>\n\n` +
-          `📰 <b>Name:</b> ${escapeHtml(truncate(name, 40))}\n` +
+          `📰 <b>Name:</b> ${escapeHtml(name)}\n` +
           `🆔 <b>Usenet ID:</b> <code>${usenetId || 'Tracking…'}</code>\n\n` +
           `🔄 <i>I will monitor this and auto-notify you privately as soon as it's ready.</i>`
         : `❌ ${escapeHtml(result?.detail || result?.error || 'Failed to add Usenet download.')}`,
@@ -322,7 +322,7 @@ export async function handleAddNzbFile(bot, chatId, fileBuffer, fileName, userId
       };
       await bot.editMessageText(
         `⚡ <b>NZB File Download Ready! (Instant/Cached)</b>\n\n` +
-        `📰 <b>Name:</b> ${escapeHtml(truncate(cleanName, 40))}\n` +
+        `📰 <b>Name:</b> ${escapeHtml(cleanName)}\n` +
         `🆔 <b>Usenet ID:</b> <code>${usenetId}</code>\n\n` +
         `🎉 <i>Content is ready on TorBox! Tap below to get your private download link.</i>`,
         { chat_id: chatId, message_id: loading.message_id, parse_mode: 'HTML', reply_markup: replyMarkup }
@@ -342,7 +342,7 @@ export async function handleAddNzbFile(bot, chatId, fileBuffer, fileName, userId
     await bot.editMessageText(
       ok
         ? `✅ <b>NZB File Uploaded!</b>\n\n` +
-          `📰 <b>Name:</b> ${escapeHtml(truncate(cleanName, 40))}\n` +
+          `📰 <b>Name:</b> ${escapeHtml(cleanName)}\n` +
           `🆔 <b>Usenet ID:</b> <code>${usenetId || 'Tracking…'}</code>\n\n` +
           `🔄 <i>I will monitor this and auto-notify you privately as soon as it's ready.</i>`
         : `❌ ${escapeHtml(result?.detail || result?.error || 'Failed to upload NZB file.')}`,

@@ -236,7 +236,7 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
         const zipLink = extractDownloadUrl(zipRes);
         if (zipLink) {
           let text = `📦 <b>ZIP Archive Download Link</b>\n\n`;
-          text += `📋 <b>Name:</b> ${escapeHtml(truncate(name, 40))}\n\n`;
+          text += `📋 <b>Name:</b> ${escapeHtml(name)}\n\n`;
           text += `${escapeHtml(zipLink)}\n\n`;
           text += `⚠️ <i>This ZIP packages all ${files.length || 'multiple'} files together.</i>\n`;
           text += `🕐 <i>Expires in ~1 hour</i>`;
@@ -270,12 +270,12 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
         }
 
         let text = `📂 <b>Multiple Files Detected (${files.length} Files)</b>\n`;
-        text += `📋 <b>Torrent:</b> ${escapeHtml(truncate(name, 40))}\n\n`;
+        text += `📋 <b>Torrent:</b> ${escapeHtml(name)}\n\n`;
 
         text += `📄 <b>Individual Direct File Links:</b>\n`;
         topFiles.forEach((f, idx) => {
           const flink = batchMap.get(String(f.id)) || null;
-          const fname = truncate(f.name || f.short_name || `File ${idx + 1}`, 35);
+          const fname = f.name || f.short_name || `File ${idx + 1}`;
           const fsize = formatBytes(f.size);
           text += `<b>${idx + 1}. ${escapeHtml(fname)}</b> (${escapeHtml(fsize)})\n`;
           if (flink) {
@@ -342,7 +342,7 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
         const zipLink = extractDownloadUrl(zipRes);
         if (zipLink) {
           let text = `📦 <b>ZIP Archive Download Link</b>\n\n`;
-          text += `📋 <b>Name:</b> ${escapeHtml(truncate(name, 40))}\n\n`;
+          text += `📋 <b>Name:</b> ${escapeHtml(name)}\n\n`;
           text += `${escapeHtml(zipLink)}\n\n`;
           text += `⚠️ <i>This ZIP packages all files together.</i>\n`;
           text += `🕐 <i>Expires in ~1 hour</i>`;
@@ -373,12 +373,12 @@ export async function handleGetLink(bot, chatId, userId, type, itemId, isExplici
         }
 
         let text = `📂 <b>Multiple Files Detected (${files.length} Files)</b>\n`;
-        text += `📋 <b>Usenet:</b> ${escapeHtml(truncate(name, 40))}\n\n`;
+        text += `📋 <b>Usenet:</b> ${escapeHtml(name)}\n\n`;
 
         text += `📄 <b>Individual Direct File Links:</b>\n`;
         topFiles.forEach((f, idx) => {
           const flink = batchMap.get(String(f.id)) || null;
-          const fname = truncate(f.name || f.short_name || `File ${idx + 1}`, 35);
+          const fname = f.name || f.short_name || `File ${idx + 1}`;
           const fsize = formatBytes(f.size);
           text += `<b>${idx + 1}. ${escapeHtml(fname)}</b> (${escapeHtml(fsize)})\n`;
           if (flink) {
@@ -521,7 +521,7 @@ async function handleMyDownloads(bot, msg, page = 0, editMessageId = null) {
   for (const item of items) {
     const typeEmoji = { torrent: '🧲', usenet: '📰', webdl: '🌐' }[item.type] || '📦';
     const cleanName = resolveCleanDownloadName(item, item.name || `#${item.item_id}`);
-    const name = truncate(cleanName, 35);
+    const name = cleanName;
     const status = item.last_status || 'tracking…';
     const isDone = item.is_done === 1;
 
@@ -620,7 +620,7 @@ async function handleStatus(bot, msg) {
         const pct = t.progress != null ? t.progress * 100 : 0;
         const status = t.download_state || t.status || 'downloading';
         const cleanName = resolveCleanDownloadName(t, t.name);
-        text += `• <b>${escapeHtml(truncate(cleanName, 32))}</b>\n`;
+        text += `• <b>${escapeHtml(cleanName)}</b>\n`;
         text += `  🆔 <code>${t.id}</code> | ${escapeHtml(status)} | ${escapeHtml(formatBytes(t.size))}\n`;
         text += `  <code>${progressBar(pct)}</code>\n`;
         if (t.download_speed) text += `  ⬇ ${escapeHtml(formatBytes(t.download_speed))}/s`;
@@ -635,7 +635,7 @@ async function handleStatus(bot, msg) {
         const pct = u.progress != null ? u.progress * 100 : 0;
         const status = u.download_state || u.status || 'downloading';
         const cleanName = resolveCleanDownloadName(u, u.name);
-        text += `• <b>${escapeHtml(truncate(cleanName, 32))}</b>\n`;
+        text += `• <b>${escapeHtml(cleanName)}</b>\n`;
         text += `  🆔 <code>${u.id}</code> | ${escapeHtml(status)} | ${escapeHtml(formatBytes(u.size))}\n`;
         text += `  <code>${progressBar(pct)}</code>\n\n`;
       }
@@ -647,7 +647,7 @@ async function handleStatus(bot, msg) {
         const pct = w.progress != null ? w.progress * 100 : 0;
         const status = w.download_state || w.status || 'downloading';
         const cleanName = resolveCleanDownloadName(w, w.name);
-        text += `• <b>${escapeHtml(truncate(cleanName, 32))}</b>\n`;
+        text += `• <b>${escapeHtml(cleanName)}</b>\n`;
         text += `  🆔 <code>${w.id}</code> | ${escapeHtml(status)} | ${escapeHtml(formatBytes(w.size))}\n`;
         text += `  <code>${progressBar(pct)}</code>\n\n`;
       }

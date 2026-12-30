@@ -86,7 +86,7 @@ async function sendNzbBackup(bot, chatId, item, dl) {
   const via = item.indexer ? `via ${item.indexer}` : 'via NZBHydra2';
   const caption =
     `📄 <b>NZB Backup</b>\n` +
-    `<b>${escapeHtml(truncate(item.title, 180))}</b>\n` +
+    `<b>${escapeHtml(String(item.title || 'download').slice(0, 800))}</b>\n` +
     `📦 ${escapeHtml(formatBytes(item.size))} • ${escapeHtml(via)}`;
   try {
     await bot.sendDocument(
@@ -222,7 +222,7 @@ function renderSearchPage(searchId, entry, page = 0) {
   const start = p * PAGE_SIZE;
   const slice = items.slice(start, start + PAGE_SIZE);
 
-  let text = `🔍 <b>NZB Search:</b> <code>${escapeHtml(truncate(query, 40))}</code>\n`;
+  let text = `🔍 <b>NZB Search:</b> <code>${escapeHtml(query)}</code>\n`;
   text += `📄 Results: <b>${total}</b> • Page: <b>${p + 1}/${totalPages}</b> • ${escapeHtml(CATEGORY_LABEL[type] || 'All')}`;
   if (sourceLabel) text += ` • via <code>${escapeHtml(sourceLabel)}</code>`;
   text += `\n\n`;
@@ -239,21 +239,17 @@ function renderSearchPage(searchId, entry, page = 0) {
       const ageStr = formatAge(it.pubDate);
       const via = it.indexer || sourceLabel || 'NZBHydra2';
 
-      text += `<b>${num}.</b> ${escapeHtml(truncate(it.title, 75))}\n`;
+      text += `<b>${num}.</b> ${escapeHtml(it.title)}\n`;
       const meta = [`📦 Size: <code>${escapeHtml(sizeStr)}</code>`];
       if (it.grabs) meta.push(`⬇ ${it.grabs}`);
       if (ageStr) meta.push(`🕒 ${escapeHtml(ageStr)}`);
       text += `├ ${meta.join(' • ')}\n`;
-      text += `└ 🏷 via <code>${escapeHtml(truncate(via, 30))}</code>\n\n`;
+      text += `└ 🏷 via <code>${escapeHtml(via)}</code>\n\n`;
 
       buttons.push([
         {
-          text: `⬇️ #${num} TorBox`,
+          text: `⬇️ #${num} Download (${sizeStr})`,
           callback_data: `nzb_dl:${searchId}:${globalIdx}`,
-        },
-        {
-          text: `📄 #${num} NZB`,
-          callback_data: `nzb_get:${searchId}:${globalIdx}`,
         },
       ]);
     });
@@ -301,7 +297,7 @@ export async function handleNzbSearch(bot, chatId, userId, query, { type = 'sear
     return;
   }
 
-  const statusText = `🔍 Searching NZBHydra2 (${CATEGORY_LABEL[type] || 'All'}) for <b>${escapeHtml(truncate(cleanQuery, 40))}</b>…`;
+  const statusText = `🔍 Searching NZBHydra2 (${CATEGORY_LABEL[type] || 'All'}) for <b>${escapeHtml(cleanQuery)}</b>…`;
   let messageId = editMessageId;
   if (messageId) {
     await bot.editMessageText(statusText, { chat_id: chatId, message_id: messageId, parse_mode: 'HTML' }).catch(() => {});
@@ -390,15 +386,6 @@ export async function handleNzbClose(bot, chatId, userId, searchId, messageId) {
 
 // ── Download NZB (send backup to user + optionally add to TorBox) ─
 export async function handleNzbDownload(bot, chatId, userId, searchId, idx, { sendToTorbox = true } = {}) {
-  if (sendToTorbox) {
-    const plan = getCachedPlan(userId);
-    const planErr = checkPlanFeature(plan, 'usenet');
-    if (planErr) {
-      await bot.sendMessage(chatId, planErr, { parse_mode: 'HTML' });
-      return;
-    }
-  }
-
   const entry = searchCache.get(searchId);
   if (!entry || Date.now() > entry.expiresAt) {
     await bot.sendMessage(chatId, '⌛ Search results expired. Run <code>/nzbsearch &lt;query&gt;</code> again.', { parse_mode: 'HTML' });
@@ -420,7 +407,7 @@ export async function handleNzbDownload(bot, chatId, userId, searchId, idx, { se
 
   const loading = await bot.sendMessage(
     chatId,
-    `📥 Fetching NZB${item.indexer ? ` via <code>${escapeHtml(item.indexer)}</code>` : ''}:\n<b>${escapeHtml(truncate(item.title, 65))}</b>…`,
+    `📥 Fetching NZB${item.indexer ? ` via <code>${escapeHtml(item.indexer)}</code>` : ''}:\n<b>${escapeHtml(item.title)}</b>…`,
     { parse_mode: 'HTML' }
   );
 
@@ -440,12 +427,18 @@ export async function handleNzbDownload(bot, chatId, userId, searchId, idx, { se
     return;
   }
 
-  // Always send the .nzb file to the user as backup
+  // Always send the .nzb file to the user/owner as backup (regardless of TorBox plan)
   await sendNzbBackup(bot, chatId, item, dl);
 
   await bot.deleteMessage(chatId, loading.message_id).catch(() => {});
 
   if (sendToTorbox) {
+    const plan = getCachedPlan(userId);
+    const planErr = checkPlanFeature(plan, 'usenet');
+    if (planErr) {
+      await bot.sendMessage(chatId, planErr, { parse_mode: 'HTML' });
+      return;
+    }
     await handleAddNzbFile(bot, chatId, dl.buffer, dl.fileName, userId);
   }
 }

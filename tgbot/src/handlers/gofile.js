@@ -289,7 +289,7 @@ export async function handleGofilePrompt(bot, chatId, userId, type = 'torrent', 
     }
 
     let text = `📤 <b>Upload to Gofile.io (via TorBox)</b>\n\n`;
-    text += `${TYPE_EMOJI[normalized]} <b>${escapeHtml(truncate(name, 60))}</b>\n`;
+    text += `${TYPE_EMOJI[normalized]} <b>${escapeHtml(name)}</b>\n`;
     text += `🆔 ID: <code>${escapeHtml(itemId)}</code> (${TYPE_LABEL[normalized]})\n`;
     if (item?.size) text += `💾 Size: <code>${escapeHtml(formatBytes(item.size))}</code>\n`;
     if (files.length) text += `📁 Files: <b>${files.length}</b>\n`;
@@ -343,7 +343,7 @@ export async function handleGofileFileList(bot, chatId, userId, type, itemId, pa
         bot,
         chatId,
         editMessageId,
-        `ℹ️ No individual file list available for <b>${escapeHtml(truncate(name, 45))}</b>.\nYou can upload the whole download as a ZIP instead.`,
+        `ℹ️ No individual file list available for <b>${escapeHtml(name)}</b>.\nYou can upload the whole download as a ZIP instead.`,
         {
           inline_keyboard: [
             [{ text: '📦 Upload as ZIP', callback_data: `gf_go:${tc}:${itemId}:zip` }],
@@ -361,14 +361,14 @@ export async function handleGofileFileList(bot, chatId, userId, type, itemId, pa
     const pageFiles = files.slice(startIdx, startIdx + pageSize);
 
     let text = `📄 <b>Choose File to Upload to Gofile</b>\n`;
-    text += `${TYPE_EMOJI[normalized]} <b>${escapeHtml(truncate(name, 45))}</b>\n`;
+    text += `${TYPE_EMOJI[normalized]} <b>${escapeHtml(name)}</b>\n`;
     if (totalPages > 1) text += `<i>Page ${p + 1} of ${totalPages} (${files.length} files)</i>\n`;
     text += `\n`;
 
     const buttons = [];
     pageFiles.forEach((f, idx) => {
       const globalIdx = startIdx + idx + 1;
-      text += `<b>${globalIdx}.</b> <code>${escapeHtml(truncate(f.fullName, 55))}</code> (${escapeHtml(formatBytes(f.size))})\n`;
+      text += `<b>${globalIdx}.</b> <code>${escapeHtml(f.fullName)}</code> (${escapeHtml(formatBytes(f.size))})\n`;
       buttons.push([
         {
           text: `📤 #${globalIdx} ${truncate(f.name, 26)} (${formatBytes(f.size)})`,
@@ -757,7 +757,7 @@ export async function handleMyGofile(bot, msg) {
       gofileJobs.slice(0, 8).forEach((j) => {
         const st = String(j.status || 'pending').toLowerCase();
         const pct = Math.round((Number(j.progress) || 0) * 100);
-        const fname = truncate(j.file_name || `Job #${j.id}`, 32);
+        const fname = j.file_name || `Job #${j.id}`;
         text += `${jobStatusEmoji(st)} <b>#${j.id}</b> ${escapeHtml(fname)} — <code>${escapeHtml(st)}</code>`;
         if (st === 'uploading' || st === 'preparing') text += ` (${pct}%)`;
         text += `\n`;
@@ -775,7 +775,7 @@ export async function handleMyGofile(bot, msg) {
       text += `<b>📁 Saved History (${refreshedUploads.length})</b>\n`;
       refreshedUploads.slice(0, 10).forEach((u, i) => {
         const typeEmoji = TYPE_EMOJI[u.type] || '📦';
-        const name = truncate(u.name || `Upload #${i + 1}`, 35);
+        const name = u.name || `Upload #${i + 1}`;
         const dateStr = u.created_at ? formatDate(u.created_at) : '';
 
         text += `<b>${i + 1}.</b> ${typeEmoji} <b>${escapeHtml(name)}</b>\n`;

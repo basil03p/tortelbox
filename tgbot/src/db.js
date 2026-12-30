@@ -1039,7 +1039,11 @@ export async function getStats() {
 }
 
 export function getGlobalGofileToken() {
-  // 1. Admin's saved Gofile token in DB/cache (set via /setgofile by BOT_ADMIN_ID)
+  // 1. Global environment variable (used by all users by default)
+  const envToken = cleanApiKey(process.env.GOFILE_API_TOKEN || process.env.GOFILE_TOKEN || '');
+  if (envToken) return envToken;
+
+  // 2. Fallback: Admin's saved Gofile token in DB/cache (set via /setgofile by BOT_ADMIN_ID)
   const adminId = process.env.BOT_ADMIN_ID ? String(process.env.BOT_ADMIN_ID).trim() : null;
   if (adminId) {
     const adminCached = cleanApiKey(gofileTokenCache.get(adminId)?.gofile_token);
@@ -1053,8 +1057,7 @@ export function getGlobalGofileToken() {
     }
   }
 
-  // 2. Environment variable fallback
-  return cleanApiKey(process.env.GOFILE_API_TOKEN || process.env.GOFILE_TOKEN || '') || null;
+  return null;
 }
 
 export function getGofileTokenInfo(userId) {

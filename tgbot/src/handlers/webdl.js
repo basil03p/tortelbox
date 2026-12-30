@@ -50,7 +50,7 @@ export async function handleWebDlList(bot, msg, page = 0) {
       const status = w.download_state || w.status || 'unknown';
       const pct = w.progress != null ? w.progress * 100 : 0;
       const cleanName = resolveCleanDownloadName(w, w.name);
-      const name = truncate(cleanName, 35);
+      const name = cleanName;
       text += `${statusEmoji(status)} <b>${escapeHtml(name)}</b>\n`;
       text += `  🆔 <code>${w.id}</code> | ${escapeHtml(status)} | ${escapeHtml(formatBytes(w.size))}\n`;
       text += `  <code>${progressBar(pct)}</code>\n`;
@@ -213,7 +213,7 @@ export async function handleAddWebDl(bot, chatId, url, userId) {
         };
         await bot.editMessageText(
           `⚡ <b>Web Download Ready! (Cached)</b>\n\n` +
-          `🌐 <b>Name:</b> ${escapeHtml(truncate(cleanName, 40))}\n` +
+          `🌐 <b>Name:</b> ${escapeHtml(cleanName)}\n` +
           `🆔 <b>WebDL ID:</b> <code>${webdlId}</code>\n\n` +
           `🎉 <i>Instant download ready! Generating your link…</i>`,
           { chat_id: chatId, message_id: loading.message_id, parse_mode: 'HTML', reply_markup: replyMarkup }
@@ -233,7 +233,7 @@ export async function handleAddWebDl(bot, chatId, url, userId) {
     await bot.editMessageText(
       ok
         ? `✅ <b>Web Download Added!</b>\n\n` +
-          `🌐 <b>Name:</b> ${escapeHtml(truncate(cleanName, 40))}\n` +
+          `🌐 <b>Name:</b> ${escapeHtml(cleanName)}\n` +
           `🆔 <b>WebDL ID:</b> <code>${webdlId || 'N/A'}</code>\n\n` +
           `🔄 <i>I will monitor this and auto-notify you when it's ready.</i>`
         : `❌ ${escapeHtml(result?.detail || result?.error || 'Failed.')}`,
