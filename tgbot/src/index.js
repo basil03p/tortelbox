@@ -52,6 +52,7 @@ import {
   handleCheckGofileJob,
   handleCancelGofileJob,
   handleMyGofile,
+  handleMyJobs,
   handleSetGofile,
   handleDelGofile,
 } from './handlers/gofile.js';
@@ -1180,7 +1181,8 @@ bot.onText(/^\/setgofile(?:\s+(.+))?/, async (msg, match) => {
 
 bot.onText(/^\/delgofile\b/, (msg) => requireAuth(msg, () => handleDelGofile(bot, msg)));
 
-bot.onText(/^\/(?:mygofile|myjobs)(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleMyGofile(bot, msg)));
+bot.onText(/^\/mygofile(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleMyGofile(bot, msg)));
+bot.onText(/^\/myjobs(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleMyJobs(bot, msg)));
 bot.onText(/^\/gofile(?:@\w+)?(?:\s+([a-z]+)\s+(\d+))?(?:\s*$)/i, async (msg, match) => {
   requireAuth(msg, async () => {
     const type = match?.[1];
@@ -1743,6 +1745,10 @@ bot.on('callback_query', async (query) => {
   }
   if (data === 'mygofile_refresh') {
     await handleMyGofile(bot, fakeMsg, query.message?.message_id);
+    return;
+  }
+  if (data === 'myjobs_refresh') {
+    await handleMyJobs(bot, fakeMsg, query.message?.message_id);
     return;
   }
 

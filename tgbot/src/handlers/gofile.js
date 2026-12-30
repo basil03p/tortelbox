@@ -12,11 +12,12 @@ import {
   getGlobalGofileToken,
   getGofileTokenInfo,
   hasPersonalGofileToken,
+  hasPersonalApiKey,
   setUserGofileToken,
   removeUserGofileToken,
   sessions,
 } from '../session.js';
-import { saveGofileUpload, getUserGofileUploads, cleanApiKey } from '../db.js';
+import { saveGofileUpload, getUserGofileUploads, getUserTrackedItemIds, cleanApiKey } from '../db.js';
 import { verifyGofileToken, checkGofileContent } from '../gofile.js';
 import {
   truncate,
@@ -24,6 +25,8 @@ import {
   extractApiError,
   formatBytes,
   formatDate,
+  formatSpeed,
+  formatEta,
   progressBar,
   resolveCleanDownloadName,
 } from '../utils.js';
@@ -717,7 +720,7 @@ export async function handleCancelGofileJob(bot, chatId, userId, jobId, editMess
       ok
         ? `🛑 <b>Gofile Job Cancelled</b>\n\nJob <code>#${escapeHtml(jobId)}</code> has been cancelled/deleted on TorBox.`
         : `❌ ${escapeHtml(res?.detail || 'Could not cancel job.')}`,
-      { inline_keyboard: [[{ text: '🔄 Back to Jobs', callback_data: 'mygofile_refresh' }]] }
+      { inline_keyboard: [[{ text: '🔄 Back to Jobs', callback_data: 'myjobs_refresh' }]] }
     );
   } catch (err) {
     await safeEditOrSend(bot, chatId, editMessageId, `❌ ${escapeHtml(extractApiError(err))}`);
@@ -807,6 +810,134 @@ export async function handleMyGofile(bot, msg, editMessageId = null) {
     }
 
     btns.push([{ text: '🔄 Refresh', callback_data: 'mygofile_refresh' }]);
+
+    await safeEditOrSend(bot, chatId, loadingMsgId, text, { inline_keyboard: btns });
+  } catch (err) {
+    await safeEditOrSend(bot, chatId, loadingMsgId, `❌ ${escapeHtml(extractApiError(err))}`);
+  }
+}
+
+// ── /myjobs — Unified view of ALL ongoing downloads & upload jobs ─
+export async function handleMyJobs(bot, msg, editMessageId = null) {
+  const userId = msg.from?.id || msg.chat.id;
+  const chatId = msg.chat.id;
+  const loadingMsgId = await safeEditOrSend(
+    bot,
+    chatId,
+    editMessageId,
+    '⏳ Fetching all your active downloads & upload jobs…'
+  );
+
+  try {
+    const apiKey = getUserApiKey(userId);
+    const api = createApiClient(apiKey);
+    const isOwner = isOwnerUser(userId);
+    const hasOwnKey = hasPersonalApiKey(userId);
+
+    const [combinedRes, jobsRes, tIds, uIds, wIds] = await Promise.all([
+      api.getDownloadList({ bypassCache: true, files: false, active: true }).catch(() => null),
+      api.getIntegrationJobs().catch(() => null),
+      (isOwner || hasOwnKey) ? Promise.resolve(null) : getUserTrackedItemIds(userId, 'torrent'),
+      (isOwner || hasOwnKey) ? Promise.resolve(null) : getUserTrackedItemIds(userId, 'usenet'),
+      (isOwner || hasOwnKey) ? Promise.resolve(null) : getUserTrackedItemIds(userId, 'webdl'),
+    ]);
+
+    let activeDownloads = Array.isArray(combinedRes?.data) ? combinedRes.data : [];
+    // Filter out already completed/seeding items — keep truly ongoing downloads
+    activeDownloads = activeDownloads.filter((item) => {
+      const s = String(item.download_state || item.status || '').toLowerCase();
+      const prog = Number(item.progress ?? 0);
+      const isOngoing = prog < 1 && !s.includes('complete') && !s.includes('cached') && !s.includes('seed');
+      if (!isOngoing) return false;
+      if (isOwner || hasOwnKey) return true;
+      const dt = item.download_type;
+      const idStr = String(item.id);
+      const hStr = item.hash ? String(item.hash).toLowerCase() : null;
+      if (dt === 'torrent') return tIds.has(idStr) || (hStr && tIds.has(hStr));
+      if (dt === 'usenet') return uIds.has(idStr) || (hStr && uIds.has(hStr));
+      if (dt === 'webdl') return wIds.has(idStr);
+      return false;
+    });
+
+    const allJobs = Array.isArray(jobsRes?.data) ? jobsRes.data : [];
+    const activeJobs = allJobs.filter((j) => {
+      const st = String(j.status || '').toLowerCase();
+      return st !== 'completed';
+    });
+
+    // Also silently persist any completed Gofile jobs we happened to receive
+    for (const j of allJobs) {
+      if (String(j.status || '').toLowerCase() === 'completed' && j.download_url && String(j.integration || '').toLowerCase().includes('gofile')) {
+        await persistCompletedJob(userId, j).catch(() => {});
+      }
+    }
+
+    const total = activeDownloads.length + activeJobs.length;
+    const btns = [];
+    let text = `🔄 <b>My Active Jobs</b> (${total})\n\n`;
+
+    if (!total) {
+      text += `🟢 <b>No ongoing downloads or upload jobs right now.</b>\n\n`;
+      text += `<i>Use /mydownloads for finished items or /mygofile for Gofile history.</i>`;
+    } else {
+      if (activeDownloads.length) {
+        const grouped = [
+          { key: 'torrent', title: '🧲 Torrents', infoPrefix: 'torrent_info', delPrefix: 'torrent_del' },
+          { key: 'usenet',  title: '📰 Usenet',   infoPrefix: 'usenet_info',  delPrefix: 'usenet_del' },
+          { key: 'webdl',   title: '🌐 WebDL',    infoPrefix: 'webdl_info',   delPrefix: 'webdl_del' },
+        ];
+
+        for (const g of grouped) {
+          const items = activeDownloads.filter((d) => d.download_type === g.key);
+          if (!items.length) continue;
+          text += `<b>${g.title} (${items.length})</b>\n`;
+          items.slice(0, 8).forEach((d) => {
+            const name = resolveCleanDownloadName(d, d.name || `#${d.id}`);
+            const st = d.download_state || d.status || 'active';
+            const rawPct = Number(d.progress ?? 0);
+            const pct = Math.round(rawPct > 1 ? rawPct : rawPct * 100);
+            text += `• <b>${escapeHtml(name)}</b>\n`;
+            let meta = `  🆔 <code>${d.id}</code> • <code>${escapeHtml(st)}</code> • ${pct}%`;
+            if (d.download_speed) meta += ` • ${escapeHtml(formatSpeed(d.download_speed))}`;
+            if (d.eta) meta += ` • ETA ${escapeHtml(formatEta(d.eta))}`;
+            text += `${meta}\n\n`;
+            btns.push([
+              { text: `📋 ${g.title.split(' ')[0]} #${d.id}`, callback_data: `${g.infoPrefix}:${d.id}` },
+              { text: `❌ Cancel #${d.id}`, callback_data: `${g.delPrefix}:${d.id}:confirm` },
+            ]);
+          });
+        }
+      }
+
+      if (activeJobs.length) {
+        text += `<b>📤 Transfer Jobs (${activeJobs.length})</b>\n`;
+        activeJobs.slice(0, 8).forEach((j) => {
+          const st = String(j.status || 'pending').toLowerCase();
+          const pct = Math.round((Number(j.progress) || 0) * 100);
+          const integ = j.integration ? ` [${j.integration}]` : '';
+          const fname = j.file_name || `Job #${j.id}`;
+          text += `${jobStatusEmoji(st)} <b>#${j.id}</b>${escapeHtml(integ)} ${escapeHtml(fname)}\n`;
+          text += `  Status: <code>${escapeHtml(st)}</code>`;
+          if (st === 'uploading' || st === 'preparing') text += ` • ${pct}%`;
+          if (j.detail) text += ` • <i>${escapeHtml(j.detail)}</i>`;
+          text += `\n\n`;
+
+          btns.push(
+            st === 'failed'
+              ? [
+                  { text: `🔄 Check #${j.id} (failed)`, callback_data: `gf_job:${j.id}` },
+                  { text: `🗑 Delete #${j.id}`, callback_data: `gf_cancel:${j.id}` },
+                ]
+              : [
+                  { text: `🔄 Check #${j.id} (${st})`, callback_data: `gf_job:${j.id}` },
+                  { text: `❌ Cancel #${j.id}`, callback_data: `gf_cancel:${j.id}` },
+                ]
+          );
+        });
+      }
+    }
+
+    btns.push([{ text: '🔄 Refresh', callback_data: 'myjobs_refresh' }]);
 
     await safeEditOrSend(bot, chatId, loadingMsgId, text, { inline_keyboard: btns });
   } catch (err) {
