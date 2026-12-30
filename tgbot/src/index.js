@@ -56,6 +56,14 @@ import {
   handleDelGofile,
 } from './handlers/gofile.js';
 import {
+  handleSetNewznab,
+  handleDelNewznab,
+  handleNzbSearch,
+  handleNzbPage,
+  handleNzbCategory,
+  handleNzbDownload,
+} from './handlers/newznab.js';
+import {
   handleMe, handleStats, handleSubscriptions, handleTransactions,
   handleGlobalStats, handleSetKey,
 } from './handlers/user.js';
@@ -781,7 +789,11 @@ bot.onText(/\/help/, (msg) => {
     `/setgofile &lt;token&gt; — Set Gofile API token\n` +
     `/delgofile — Remove Gofile API token\n` +
     `/gofile &lt;torrent|usenet|webdl&gt; &lt;id&gt; — Upload (ZIP or single file)\n` +
-    `/mygofile — View Gofile jobs & upload history\n\n`;
+    `/mygofile — View Gofile jobs & upload history\n\n` +
+    `<b>📰 Newznab / NZBHydra2</b>\n` +
+    `/setnzb &lt;url&gt; &lt;api_key&gt; — Set NZBHydra2/Newznab API\n` +
+    `/delnzb — Remove personal Newznab config\n` +
+    `/nzbsearch &lt;query&gt; — Search NZBs &amp; send to TorBox\n\n`;
 
   if (isUserAdmin) {
     helpText +=
@@ -1099,11 +1111,30 @@ bot.onText(/\/addnzb(?:\s+(.+))?/, async (msg, match) => {
   });
 });
 
-bot.onText(/\/nzb(?:\s+(\d+))?/, async (msg, match) => {
+bot.onText(/\/nzb(?:\s+(\d+))?\s*$/, async (msg, match) => {
   requireAuth(msg, async () => {
     const id = match?.[1];
     if (!id) { bot.sendMessage(msg.chat.id, '📋 Usage: <code>/nzb &lt;id&gt;</code>', { parse_mode: 'HTML' }); return; }
     await handleUsenetInfo(bot, msg.chat.id, id, msg.from?.id || msg.chat.id);
+  });
+});
+
+// =============================================================
+// NEWZNAB / NZBHYDRA2 COMMANDS
+// =============================================================
+
+bot.onText(/\/setnzb(?:\s+(.+))?/, async (msg, match) => {
+  requireAuth(msg, async () => {
+    await handleSetNewznab(bot, msg, match?.[1] || '');
+  });
+});
+
+bot.onText(/\/delnzb\b/, (msg) => requireAuth(msg, () => handleDelNewznab(bot, msg)));
+
+bot.onText(/\/(?:nzbsearch|findnzb|hydra)(?:\s+(.+))?/s, async (msg, match) => {
+  requireAuth(msg, async () => {
+    const query = match?.[1]?.trim() || '';
+    await handleNzbSearch(bot, msg.chat.id, msg.from?.id || msg.chat.id, query);
   });
 });
 
@@ -1606,6 +1637,16 @@ bot.on('text', async (msg) => {
     await handleSetGofile(bot, msg, text);
     return;
   }
+  if (session?.awaitingInput === 'setnzb') {
+    sessions.delete(userId);
+    await handleSetNewznab(bot, msg, text);
+    return;
+  }
+  if (session?.awaitingInput === 'nzbsearch') {
+    sessions.delete(userId);
+    await handleNzbSearch(bot, chatId, userId, text);
+    return;
+  }
   if (session?.awaitingInput === 'addcached' && hasApiKey(userId)) {
     sessions.delete(userId);
     await handleAddCached(bot, chatId, text, userId);
@@ -1729,6 +1770,22 @@ bot.on('callback_query', async (query) => {
   }
   if (data.startsWith('webdl_dl:'))       { const p = data.split(':'); await handleWebDlDl(bot, chatId, p[1], p[2] || 'zip', userId); return; }
 
+  if (data.startsWith('nzb_pg:')) {
+    const [, sid, pageStr] = data.split(':');
+    await handleNzbPage(bot, chatId, userId, sid, parseInt(pageStr || '0', 10), query.message?.message_id);
+    return;
+  }
+  if (data.startsWith('nzb_cat:')) {
+    const [, sid, catType] = data.split(':');
+    await handleNzbCategory(bot, chatId, userId, sid, catType, query.message?.message_id);
+    return;
+  }
+  if (data.startsWith('nzb_dl:')) {
+    const [, sid, idx] = data.split(':');
+    await handleNzbDownload(bot, chatId, userId, sid, idx);
+    return;
+  }
+
   if (data.startsWith('queued:'))         { await handleQueued(bot, fakeMsg, data.split(':')[1]); return; }
   if (data === 'notif_clear')             { await handleClearNotifications(bot, chatId, userId); return; }
   if (data.startsWith('rss_ctrl:'))       { const [, id, op] = data.split(':'); await handleRssControl(bot, chatId, id, op, userId); return; }
@@ -1777,6 +1834,8 @@ bot.setMyCommands([
   { command: 'checkcached',   description: '🔍 Check if hash is cached' },
   { command: 'usenet',        description: '📰 List usenet (Essential+)' },
   { command: 'addnzb',        description: '➕ Add NZB (Essential+)' },
+  { command: 'nzbsearch',     description: '🔎 Search NZBHydra2 / Newznab' },
+  { command: 'setnzb',        description: '⚙️ Set NZBHydra2 / Newznab API' },
   { command: 'webdl',         description: '🌐 List web downloads (Essential+)' },
   { command: 'addwebdl',      description: '➕ Add web/debrid link (Essential+)' },
   { command: 'queued',        description: '🔜 View queued items' },

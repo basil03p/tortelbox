@@ -21,6 +21,7 @@ let db = null;
 const userCache = new Map();        // user_id -> { is_allowed, username, first_name }
 const apiKeyCache = new Map();      // user_id -> { api_key, plan }
 const gofileTokenCache = new Map(); // user_id -> { gofile_token, updated_at }
+const newznabCache = new Map();     // user_id -> { url, api_key, updated_at }
 const privateChatCache = new Map();  // user_id -> chat_id
 
 if (MONGO_URI) {
@@ -35,6 +36,7 @@ if (MONGO_URI) {
     await mongoDb.collection('users').createIndex({ user_id: 1 }, { unique: true });
     await mongoDb.collection('api_keys').createIndex({ user_id: 1 }, { unique: true });
     await mongoDb.collection('gofile_tokens').createIndex({ user_id: 1 }, { unique: true });
+    await mongoDb.collection('newznab_configs').createIndex({ user_id: 1 }, { unique: true });
     await mongoDb.collection('private_chats').createIndex({ user_id: 1 }, { unique: true });
     await mongoDb.collection('tracked_downloads').createIndex({ user_id: 1, item_id: 1, type: 1 }, { unique: true });
     await mongoDb.collection('tracked_downloads').createIndex({ user_id: 1, updated_at: -1 });
@@ -52,10 +54,13 @@ if (MONGO_URI) {
     const gfTokens = await mongoDb.collection('gofile_tokens').find({}).toArray();
     gfTokens.forEach((t) => gofileTokenCache.set(String(t.user_id), t));
 
+    const nzbCfgs = await mongoDb.collection('newznab_configs').find({}).toArray();
+    nzbCfgs.forEach((c) => newznabCache.set(String(c.user_id), c));
+
     const chats = await mongoDb.collection('private_chats').find({}).toArray();
     chats.forEach((c) => privateChatCache.set(String(c.user_id), String(c.chat_id)));
 
-    console.log(`🍃 MongoDB cache ready: ${users.length} users, ${keys.length} API keys, ${gfTokens.length} Gofile tokens, ${chats.length} chat sessions.`);
+    console.log(`🍃 MongoDB cache ready: ${users.length} users, ${keys.length} API keys, ${gfTokens.length} Gofile tokens, ${nzbCfgs.length} Newznab configs, ${chats.length} chat sessions.`);
   } catch (err) {
     console.error('⚠️ MongoDB connection failed, falling back to SQLite:', err.message);
   }
@@ -144,6 +149,13 @@ if (!mongoDb) {
       gofile_token TEXT NOT NULL,
       updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS newznab_configs (
+      user_id      TEXT PRIMARY KEY,
+      url          TEXT NOT NULL,
+      api_key      TEXT NOT NULL,
+      updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Migrations for existing databases
@@ -153,6 +165,10 @@ if (!mongoDb) {
   try {
     const gfRows = db.prepare('SELECT * FROM gofile_tokens').all();
     gfRows.forEach((t) => gofileTokenCache.set(String(t.user_id), t));
+  } catch (_) {}
+  try {
+    const nzbRows = db.prepare('SELECT * FROM newznab_configs').all();
+    nzbRows.forEach((c) => newznabCache.set(String(c.user_id), c));
   } catch (_) {}
   try {
     db.exec("ALTER TABLE tracked_downloads ADD COLUMN created_at TEXT NOT NULL DEFAULT (datetime('now'));");
@@ -1077,6 +1093,72 @@ export function removeUserGofileToken(userId) {
   }
   if (db) {
     db.prepare('DELETE FROM gofile_tokens WHERE user_id = ?').run(uid);
+  }
+}
+
+export function getEnvNewznab() {
+  const url = (process.env.NZBHYDRA_URL || process.env.NEWZNAB_URL || '').trim();
+  const apiKey = cleanApiKey(process.env.NZBHYDRA_API_KEY || process.env.NEWZNAB_API_KEY || '');
+  if (url && apiKey) return { url, api_key: apiKey, source: 'env' };
+  return null;
+}
+
+export function getUserNewznab(userId) {
+  const uid = String(userId);
+  const cached = newznabCache.get(uid);
+  if (cached?.url && cached?.api_key) {
+    return { url: cached.url, api_key: cached.api_key, source: 'personal' };
+  }
+  if (db) {
+    try {
+      const row = db.prepare('SELECT url, api_key FROM newznab_configs WHERE user_id = ?').get(uid);
+      if (row?.url && row?.api_key) {
+        newznabCache.set(uid, { user_id: uid, url: row.url, api_key: row.api_key });
+        return { url: row.url, api_key: row.api_key, source: 'personal' };
+      }
+    } catch (_) {}
+  }
+  return getEnvNewznab();
+}
+
+export function hasNewznab(userId) {
+  return !!getUserNewznab(userId);
+}
+
+export function setUserNewznab(userId, url, apiKey) {
+  const uid = String(userId);
+  const cleanUrl = String(url || '').trim();
+  const cleanKey = cleanApiKey(apiKey);
+  const doc = { user_id: uid, url: cleanUrl, api_key: cleanKey, updated_at: new Date().toISOString() };
+  newznabCache.set(uid, doc);
+
+  if (mongoDb) {
+    mongoDb.collection('newznab_configs').updateOne(
+      { user_id: uid },
+      { $set: doc },
+      { upsert: true }
+    ).catch(console.error);
+    return;
+  }
+  if (db) {
+    db.prepare(`
+      INSERT INTO newznab_configs (user_id, url, api_key, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET url = excluded.url, api_key = excluded.api_key, updated_at = excluded.updated_at
+    `).run(uid, cleanUrl, cleanKey, doc.updated_at);
+  }
+}
+
+export function removeUserNewznab(userId) {
+  const uid = String(userId);
+  newznabCache.delete(uid);
+
+  if (mongoDb) {
+    mongoDb.collection('newznab_configs').deleteOne({ user_id: uid }).catch(console.error);
+    return;
+  }
+  if (db) {
+    db.prepare('DELETE FROM newznab_configs WHERE user_id = ?').run(uid);
   }
 }
 
