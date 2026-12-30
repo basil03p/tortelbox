@@ -45,6 +45,18 @@ function decodeXmlEntities(str) {
     .trim();
 }
 
+function getIndexerName(attrs, item = {}) {
+  return (
+    getNewznabAttr(attrs, 'hydraIndexerName')
+    || getNewznabAttr(attrs, 'hydraIndexer')
+    || getNewznabAttr(attrs, 'indexer')
+    || getNewznabAttr(attrs, 'hydraindexerhost')
+    || item.hydraIndexerName
+    || item.indexer
+    || null
+  );
+}
+
 function extractXmlError(xmlStr) {
   if (typeof xmlStr !== 'string') return null;
   const match = xmlStr.match(/<error\b([^>]*?)\/?>/i);
@@ -93,10 +105,7 @@ function parseJsonItems(data) {
       || 0
     ) || 0;
     const grabs = Number(getNewznabAttr(attrs, 'grabs') || 0) || 0;
-    const indexer = getNewznabAttr(attrs, 'hydraIndexerName')
-      || getNewznabAttr(attrs, 'indexer')
-      || it.indexer
-      || null;
+    const indexer = getIndexerName(attrs, it);
     const category = getNewznabAttr(attrs, 'category') || it.category || null;
     const link = it.link || enc.url || '';
 
@@ -139,6 +148,7 @@ function parseXmlItems(xmlStr) {
     const id = guid || attrs.guid || '';
     const finalLink = link || (encUrl ? decodeXmlEntities(encUrl) : '');
 
+    const indexer = attrs.hydraindexername || attrs.hydraindexer || attrs.indexer || attrs.hydraindexerhost || null;
     if (id || finalLink) {
       items.push({
         id,
@@ -147,7 +157,7 @@ function parseXmlItems(xmlStr) {
         grabs,
         pubDate: pubDate || null,
         category: category || attrs.category || null,
-        indexer: attrs.hydraindexername || attrs.indexer || null,
+        indexer,
         link: finalLink || null,
       });
     }

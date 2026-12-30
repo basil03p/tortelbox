@@ -1,8 +1,8 @@
 // ============================================================
-// Handlers: Newznab / NZBHydra2 — Search indexers & send NZBs to TorBox
-// - /setnzb <url> <api_key>   Configure personal NZBHydra2 / Newznab API
-// - /delnzb                   Remove personal Newznab config
-// - /nzbsearch <query>        Search NZBHydra2 & send NZB directly to TorBox
+// Handlers: Newznab / NZBHydra2 (Owner Only)
+// - /setnzb <url> <api_key>   Configure NZBHydra2 / Newznab API
+// - /delnzb                   Remove saved Newznab config
+// - /nzbsearch <query>        Search NZBHydra2, get NZB backup & send to TorBox
 // ============================================================
 import {
   getUserNewznab,
@@ -74,7 +74,35 @@ function formatAge(pubDate) {
   return formatDate(pubDate);
 }
 
-// ── /setnzb [url] [api_key] ───────────────────────────────────
+function getSourceHost(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return 'NZBHydra2';
+  }
+}
+
+async function sendNzbBackup(bot, chatId, item, dl) {
+  const via = item.indexer ? `via ${item.indexer}` : 'via NZBHydra2';
+  const caption =
+    `📄 <b>NZB Backup</b>\n` +
+    `<b>${escapeHtml(truncate(item.title, 180))}</b>\n` +
+    `📦 ${escapeHtml(formatBytes(item.size))} • ${escapeHtml(via)}`;
+  try {
+    await bot.sendDocument(
+      chatId,
+      dl.buffer,
+      { caption, parse_mode: 'HTML' },
+      { filename: dl.fileName, contentType: 'application/x-nzb' }
+    );
+    return true;
+  } catch (err) {
+    console.warn('⚠️ Failed to send NZB backup document:', err.message);
+    return false;
+  }
+}
+
+// ── /setnzb [url] [api_key] (Owner Only) ──────────────────────
 export async function handleSetNewznab(bot, msg, rawArgs = '') {
   const userId = msg.from?.id || msg.chat.id;
   const chatId = msg.chat.id;
@@ -84,12 +112,12 @@ export async function handleSetNewznab(bot, msg, rawArgs = '') {
     const existing = getUserNewznab(userId);
     sessions.set(userId, { awaitingInput: 'setnzb' });
 
-    let text = `📰 <b>Configure Newznab / NZBHydra2</b>\n\n`;
+    let text = `📰 <b>Configure Newznab / NZBHydra2 (Owner Only)</b>\n\n`;
     if (existing?.source === 'personal') {
       text += `Current: <code>${escapeHtml(existing.url)}</code>\n`;
       text += `API Key: <code>${escapeHtml(maskKey(existing.api_key))}</code>\n\n`;
     } else if (existing?.source === 'env') {
-      text += `Current: <i>Using bot default NZBHydra2/Newznab server</i>\n\n`;
+      text += `Current: <i>Using env default (${escapeHtml(getSourceHost(existing.url))})</i>\n\n`;
     } else {
       text += `Current: <i>Not configured</i>\n\n`;
     }
@@ -161,7 +189,7 @@ export async function handleSetNewznab(bot, msg, rawArgs = '') {
   } else {
     text += `⚠️ <i>Could not verify caps (${escapeHtml(check.detail)}). Saved anyway — make sure the bot can reach this URL.</i>\n`;
   }
-  text += `\nTry: <code>/nzbsearch ubuntu</code>`;
+  text += `\nTry: <code>/nzbsearch anora</code>`;
 
   await bot.editMessageText(text, {
     chat_id: chatId,
@@ -171,7 +199,7 @@ export async function handleSetNewznab(bot, msg, rawArgs = '') {
   });
 }
 
-// ── /delnzb ───────────────────────────────────────────────────
+// ── /delnzb (Owner Only) ──────────────────────────────────────
 export async function handleDelNewznab(bot, msg) {
   const userId = msg.from?.id || msg.chat.id;
   const chatId = msg.chat.id;
@@ -185,18 +213,18 @@ export async function handleDelNewznab(bot, msg) {
   }
 }
 
-// ── Render paginated search results ───────────────────────────
+// ── Render paginated search results (compact tree style) ──────
 function renderSearchPage(searchId, entry, page = 0) {
-  const { query, type, items } = entry;
+  const { query, type, items, sourceLabel } = entry;
   const total = items.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const p = Math.max(0, Math.min(page, totalPages - 1));
   const start = p * PAGE_SIZE;
   const slice = items.slice(start, start + PAGE_SIZE);
 
-  let text = `📰 <b>NZB Search:</b> <code>${escapeHtml(truncate(query, 40))}</code>\n`;
-  text += `📂 <b>Category:</b> ${CATEGORY_LABEL[type] || 'All'} | <b>${total}</b> result${total === 1 ? '' : 's'}`;
-  if (totalPages > 1) text += ` (Page ${p + 1}/${totalPages})`;
+  let text = `🔍 <b>NZB Search:</b> <code>${escapeHtml(truncate(query, 40))}</code>\n`;
+  text += `📄 Results: <b>${total}</b> • Page: <b>${p + 1}/${totalPages}</b> • ${escapeHtml(CATEGORY_LABEL[type] || 'All')}`;
+  if (sourceLabel) text += ` • via <code>${escapeHtml(sourceLabel)}</code>`;
   text += `\n\n`;
 
   const buttons = [];
@@ -209,18 +237,23 @@ function renderSearchPage(searchId, entry, page = 0) {
       const num = globalIdx + 1;
       const sizeStr = it.size ? formatBytes(it.size) : '—';
       const ageStr = formatAge(it.pubDate);
+      const via = it.indexer || sourceLabel || 'NZBHydra2';
 
-      text += `<b>${num}.</b> ${escapeHtml(truncate(it.title, 70))}\n`;
-      const meta = [`📦 ${escapeHtml(sizeStr)}`];
-      if (it.indexer) meta.push(`🏷 ${escapeHtml(truncate(it.indexer, 18))}`);
+      text += `<b>${num}.</b> ${escapeHtml(truncate(it.title, 75))}\n`;
+      const meta = [`📦 Size: <code>${escapeHtml(sizeStr)}</code>`];
       if (it.grabs) meta.push(`⬇ ${it.grabs}`);
       if (ageStr) meta.push(`🕒 ${escapeHtml(ageStr)}`);
-      text += `   ${meta.join(' | ')}\n\n`;
+      text += `├ ${meta.join(' • ')}\n`;
+      text += `└ 🏷 via <code>${escapeHtml(truncate(via, 30))}</code>\n\n`;
 
       buttons.push([
         {
-          text: `⬇️ #${num} ${truncate(it.title, 26)} (${sizeStr})`,
+          text: `⬇️ #${num} TorBox`,
           callback_data: `nzb_dl:${searchId}:${globalIdx}`,
+        },
+        {
+          text: `📄 #${num} NZB`,
+          callback_data: `nzb_get:${searchId}:${globalIdx}`,
         },
       ]);
     });
@@ -234,19 +267,17 @@ function renderSearchPage(searchId, entry, page = 0) {
     }))
   );
 
-  // Pagination row
-  if (totalPages > 1) {
-    const nav = [];
-    if (p > 0) nav.push({ text: '◀️ Prev', callback_data: `nzb_pg:${searchId}:${p - 1}` });
-    nav.push({ text: `${p + 1}/${totalPages}`, callback_data: `nzb_pg:${searchId}:${p}` });
-    if (p < totalPages - 1) nav.push({ text: 'Next ▶️', callback_data: `nzb_pg:${searchId}:${p + 1}` });
-    buttons.push(nav);
-  }
+  // Navigation row
+  const nav = [];
+  if (p > 0) nav.push({ text: '⬅️ Prev', callback_data: `nzb_pg:${searchId}:${p - 1}` });
+  if (totalPages > 1 && p < totalPages - 1) nav.push({ text: 'Next ➡️', callback_data: `nzb_pg:${searchId}:${p + 1}` });
+  nav.push({ text: '❌ Close', callback_data: `nzb_close:${searchId}` });
+  buttons.push(nav);
 
   return { text, replyMarkup: { inline_keyboard: buttons } };
 }
 
-// ── /nzbsearch <query> ────────────────────────────────────────
+// ── /nzbsearch <query> (Owner Only) ───────────────────────────
 export async function handleNzbSearch(bot, chatId, userId, query, { type = 'search', editMessageId = null } = {}) {
   const cfg = getUserNewznab(userId);
   if (!cfg) {
@@ -301,6 +332,7 @@ export async function handleNzbSearch(bot, chatId, userId, query, { type = 'sear
     query: cleanQuery,
     type,
     items: res.items,
+    sourceLabel: getSourceHost(cfg.url),
     expiresAt: Date.now() + CACHE_TTL_MS,
   };
   searchCache.set(searchId, entry);
@@ -312,7 +344,7 @@ export async function handleNzbSearch(bot, chatId, userId, query, { type = 'sear
     parse_mode: 'HTML',
     disable_web_page_preview: true,
     reply_markup: replyMarkup,
-  });
+  }).catch(() => {});
 }
 
 // ── Paginate cached NZB search results ────────────────────────
@@ -346,13 +378,25 @@ export async function handleNzbCategory(bot, chatId, userId, searchId, newType, 
   await handleNzbSearch(bot, chatId, userId, entry.query, { type: newType, editMessageId: messageId });
 }
 
-// ── Download NZB from NZBHydra2 & upload to TorBox Usenet ─────
-export async function handleNzbDownload(bot, chatId, userId, searchId, idx) {
-  const plan = getCachedPlan(userId);
-  const planErr = checkPlanFeature(plan, 'usenet');
-  if (planErr) {
-    await bot.sendMessage(chatId, planErr, { parse_mode: 'HTML' });
-    return;
+// ── Close / delete search message ─────────────────────────────
+export async function handleNzbClose(bot, chatId, userId, searchId, messageId) {
+  const entry = searchCache.get(searchId);
+  if (entry && entry.userId !== String(userId)) return;
+  searchCache.delete(searchId);
+  if (messageId) {
+    await bot.deleteMessage(chatId, messageId).catch(() => {});
+  }
+}
+
+// ── Download NZB (send backup to user + optionally add to TorBox) ─
+export async function handleNzbDownload(bot, chatId, userId, searchId, idx, { sendToTorbox = true } = {}) {
+  if (sendToTorbox) {
+    const plan = getCachedPlan(userId);
+    const planErr = checkPlanFeature(plan, 'usenet');
+    if (planErr) {
+      await bot.sendMessage(chatId, planErr, { parse_mode: 'HTML' });
+      return;
+    }
   }
 
   const entry = searchCache.get(searchId);
@@ -376,7 +420,7 @@ export async function handleNzbDownload(bot, chatId, userId, searchId, idx) {
 
   const loading = await bot.sendMessage(
     chatId,
-    `📥 Fetching NZB from NZBHydra2:\n<b>${escapeHtml(truncate(item.title, 60))}</b>…`,
+    `📥 Fetching NZB${item.indexer ? ` via <code>${escapeHtml(item.indexer)}</code>` : ''}:\n<b>${escapeHtml(truncate(item.title, 65))}</b>…`,
     { parse_mode: 'HTML' }
   );
 
@@ -396,6 +440,12 @@ export async function handleNzbDownload(bot, chatId, userId, searchId, idx) {
     return;
   }
 
+  // Always send the .nzb file to the user as backup
+  await sendNzbBackup(bot, chatId, item, dl);
+
   await bot.deleteMessage(chatId, loading.message_id).catch(() => {});
-  await handleAddNzbFile(bot, chatId, dl.buffer, dl.fileName, userId);
+
+  if (sendToTorbox) {
+    await handleAddNzbFile(bot, chatId, dl.buffer, dl.fileName, userId);
+  }
 }

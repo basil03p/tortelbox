@@ -139,8 +139,36 @@ export async function handleTorrentInfo(bot, chatId, torrentId, userId) {
   }
 }
 
+// Compute smart unique button label (strips common prefix so episodes stay visible)
+function buildSmartFileLabel(name, commonPrefixLen = 0, maxLen = 28) {
+  const base = String(name || 'File').split('/').pop() || String(name || 'File');
+  // Highlight episode pattern (e.g. S01E01, E05) if present
+  const epMatch = base.match(/S\d{1,2}E\d{1,3}(?:[-E]\d{1,3})?/i);
+  let trimmed = commonPrefixLen > 6 && base.length > commonPrefixLen + 4
+    ? `…${base.slice(commonPrefixLen)}`
+    : base;
+  if (epMatch && !trimmed.includes(epMatch[0])) {
+    const ext = base.includes('.') ? `.${base.split('.').pop()}` : '';
+    trimmed = `${epMatch[0]}${ext}`;
+  }
+  return truncate(trimmed, maxLen);
+}
+
+function getCommonPrefixLength(names) {
+  if (!Array.isArray(names) || names.length < 2) return 0;
+  const bases = names.map((n) => String(n || '').split('/').pop() || '');
+  let prefix = bases[0];
+  for (let i = 1; i < bases.length; i++) {
+    let j = 0;
+    while (j < prefix.length && j < bases[i].length && prefix[j] === bases[i][j]) j++;
+    prefix = prefix.slice(0, j);
+    if (!prefix.length) return 0;
+  }
+  return prefix.length;
+}
+
 // ── List Files for a torrent ──────────────────────────────────
-export async function handleTorrentFiles(bot, chatId, torrentId, userId, page = 0) {
+export async function handleTorrentFiles(bot, chatId, torrentId, userId, page = 0, editMessageId = null) {
   const apiKey = getUserApiKey(userId);
   try {
     const api = createApiClient(apiKey);
@@ -150,41 +178,66 @@ export async function handleTorrentFiles(bot, chatId, torrentId, userId, page = 
     const files = Array.isArray(t?.files) ? t.files : [];
 
     if (!files.length) {
-      await bot.sendMessage(chatId, 'ℹ️ No individual file list available. Use zip link to get everything.');
+      const msg = 'ℹ️ No individual file list available. Use zip link to get everything.';
+      if (editMessageId) {
+        await bot.editMessageText(msg, { chat_id: chatId, message_id: editMessageId }).catch(() => {});
+      } else {
+        await bot.sendMessage(chatId, msg);
+      }
       return;
     }
 
-    const pageSize = 10;
+    const pageSize = 8;
     const totalPages = Math.ceil(files.length / pageSize);
-    const p = Math.max(0, Math.min(page, totalPages - 1));
+    const p = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
     const startIdx = p * pageSize;
     const pageFiles = files.slice(startIdx, startIdx + pageSize);
+    const commonPrefixLen = getCommonPrefixLength(pageFiles.map((f) => f.short_name || f.name || ''));
 
     const cleanFilesName = resolveCleanDownloadName(t, t?.name || 'Torrent');
-    let text = `📁 <b>Files in: ${escapeHtml(truncate(cleanFilesName, 45))}</b> (${files.length} Total)\n`;
-    if (totalPages > 1) text += `📄 <i>Page ${p + 1} of ${totalPages}</i>\n`;
-    text += `\n`;
+    let text = `📁 <b>${escapeHtml(truncate(cleanFilesName, 50))}</b>\n`;
+    text += `📄 Files: <b>${files.length}</b> • Page: <b>${p + 1}/${totalPages}</b>\n\n`;
     const btns = [];
 
     pageFiles.forEach((f, i) => {
       const globalIdx = startIdx + i + 1;
       const fullFname = f.name || f.short_name || `File ${globalIdx}`;
+      const shortLabel = buildSmartFileLabel(f.short_name || fullFname, commonPrefixLen, 24);
       const size = formatBytes(f.size);
-      
-      text += `<b>${globalIdx}.</b> 📄 <code>${escapeHtml(fullFname)}</code> (${escapeHtml(size)})\n\n`;
-      btns.push([{ text: `⬇️ #${globalIdx} ${truncate(fullFname, 35)}`, callback_data: `torrent_dl:${torrentId}:${f.id}` }]);
+
+      text += `<b>${globalIdx}.</b> <code>${escapeHtml(fullFname)}</code>\n`;
+      text += `└ 📦 Size: <code>${escapeHtml(size)}</code>\n\n`;
+      btns.push([
+        {
+          text: `🔗 #${globalIdx} ${shortLabel} (${size})`,
+          callback_data: `torrent_dl:${torrentId}:${f.id}`,
+        },
+      ]);
     });
 
     const navRow = [];
-    if (p > 0) navRow.push({ text: '◀️ Prev', callback_data: `torrent_files:${torrentId}:${p - 1}` });
+    if (p > 0) navRow.push({ text: '⬅️ Prev', callback_data: `torrent_files:${torrentId}:${p - 1}` });
     if (totalPages > 1) navRow.push({ text: `Page ${p + 1}/${totalPages}`, callback_data: `torrent_files:${torrentId}:${p}` });
-    if (p < totalPages - 1) navRow.push({ text: 'Next ▶️', callback_data: `torrent_files:${torrentId}:${p + 1}` });
+    if (p < totalPages - 1) navRow.push({ text: 'Next ➡️', callback_data: `torrent_files:${torrentId}:${p + 1}` });
     if (navRow.length) btns.push(navRow);
 
-    btns.push([{ text: '📦 Download All (ZIP)', callback_data: `torrent_dl:${torrentId}:zip` }]);
+    btns.push([
+      { text: '📦 All (ZIP)', callback_data: `torrent_dl:${torrentId}:zip` },
+      { text: '📤 Gofile', callback_data: `gofile:torrent:${torrentId}` },
+    ]);
     btns.push([{ text: '🔙 Back', callback_data: `torrent_info:${torrentId}` }]);
 
-    await bot.sendMessage(chatId, text, { parse_mode: 'HTML', reply_markup: { inline_keyboard: btns } });
+    const opts = { parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: { inline_keyboard: btns } };
+    if (editMessageId) {
+      await bot.editMessageText(text, { chat_id: chatId, message_id: editMessageId, ...opts }).catch(async (err) => {
+        const desc = err?.response?.body?.description || err?.message || '';
+        if (!/message is not modified/i.test(desc)) {
+          await bot.sendMessage(chatId, text, opts);
+        }
+      });
+    } else {
+      await bot.sendMessage(chatId, text, opts);
+    }
   } catch (err) {
     const e = extractApiError(err);
     await bot.sendMessage(chatId, `❌ ${escapeHtml(e)}`, { parse_mode: 'HTML' });

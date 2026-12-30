@@ -61,6 +61,7 @@ import {
   handleNzbSearch,
   handleNzbPage,
   handleNzbCategory,
+  handleNzbClose,
   handleNzbDownload,
 } from './handlers/newznab.js';
 import {
@@ -789,15 +790,14 @@ bot.onText(/\/help/, (msg) => {
     `/setgofile &lt;token&gt; — Set Gofile API token\n` +
     `/delgofile — Remove Gofile API token\n` +
     `/gofile &lt;torrent|usenet|webdl&gt; &lt;id&gt; — Upload (ZIP or single file)\n` +
-    `/mygofile — View Gofile jobs & upload history\n\n` +
-    `<b>📰 Newznab / NZBHydra2</b>\n` +
-    `/setnzb &lt;url&gt; &lt;api_key&gt; — Set NZBHydra2/Newznab API\n` +
-    `/delnzb — Remove personal Newznab config\n` +
-    `/nzbsearch &lt;query&gt; — Search NZBs &amp; send to TorBox\n\n`;
+    `/mygofile — View Gofile jobs & upload history\n\n`;
 
   if (isUserAdmin) {
     helpText +=
-      `<b>🛡️ Admin Commands (Admin Only)</b>\n` +
+      `<b>🛡️ Admin / Owner Commands</b>\n` +
+      `/setnzb &lt;url&gt; &lt;api_key&gt; — Set NZBHydra2/Newznab API (Owner)\n` +
+      `/delnzb — Remove Newznab config (Owner)\n` +
+      `/nzbsearch &lt;query&gt; — Search NZBs, backup .nzb &amp; send to TorBox (Owner)\n` +
       `/allow &lt;user_id&gt; [main] — Grant user access ('main' shares owner API key securely)\n` +
       `/remove &lt;user_id&gt; — Revoke user access (or reply to message)\n` +
       `/listusers — List authorized users & plans\n` +
@@ -1120,19 +1120,28 @@ bot.onText(/\/nzb(?:\s+(\d+))?\s*$/, async (msg, match) => {
 });
 
 // =============================================================
-// NEWZNAB / NZBHYDRA2 COMMANDS
+// NEWZNAB / NZBHYDRA2 COMMANDS (Owner Only)
 // =============================================================
 
+function requireOwner(msg, callback) {
+  const userId = msg.from?.id || msg.chat.id;
+  if (!isAdmin(userId)) {
+    bot.sendMessage(msg.chat.id, '🚫 <b>Owner Only Command</b>\n\nOnly the bot owner can use Newznab / NZBHydra2 commands.', { parse_mode: 'HTML' });
+    return;
+  }
+  requireAuth(msg, callback);
+}
+
 bot.onText(/\/setnzb(?:\s+(.+))?/, async (msg, match) => {
-  requireAuth(msg, async () => {
+  requireOwner(msg, async () => {
     await handleSetNewznab(bot, msg, match?.[1] || '');
   });
 });
 
-bot.onText(/\/delnzb\b/, (msg) => requireAuth(msg, () => handleDelNewznab(bot, msg)));
+bot.onText(/\/delnzb\b/, (msg) => requireOwner(msg, () => handleDelNewznab(bot, msg)));
 
 bot.onText(/\/(?:nzbsearch|findnzb|hydra)(?:\s+(.+))?/s, async (msg, match) => {
-  requireAuth(msg, async () => {
+  requireOwner(msg, async () => {
     const query = match?.[1]?.trim() || '';
     await handleNzbSearch(bot, msg.chat.id, msg.from?.id || msg.chat.id, query);
   });
@@ -1639,11 +1648,13 @@ bot.on('text', async (msg) => {
   }
   if (session?.awaitingInput === 'setnzb') {
     sessions.delete(userId);
+    if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Owner only command.'); return; }
     await handleSetNewznab(bot, msg, text);
     return;
   }
   if (session?.awaitingInput === 'nzbsearch') {
     sessions.delete(userId);
+    if (!isAdmin(userId)) { bot.sendMessage(chatId, '🚫 Owner only command.'); return; }
     await handleNzbSearch(bot, chatId, userId, text);
     return;
   }
@@ -1731,7 +1742,13 @@ bot.on('callback_query', async (query) => {
 
   if (data.startsWith('torrent_list:'))    { await handleTorrentList(bot, fakeMsg, parseInt(data.split(':')[1]) || 0); return; }
   if (data.startsWith('torrent_info:'))    { await handleTorrentInfo(bot, chatId, data.split(':')[1], userId); return; }
-  if (data.startsWith('torrent_files:'))   { await handleTorrentFiles(bot, chatId, data.split(':')[1], userId); return; }
+  if (data.startsWith('torrent_files:')) {
+    const parts = data.split(':');
+    const page = parseInt(parts[2] || '0', 10) || 0;
+    const editMsgId = parts.length >= 3 ? query.message?.message_id : null;
+    await handleTorrentFiles(bot, chatId, parts[1], userId, page, editMsgId);
+    return;
+  }
   if (data.startsWith('torrent_ctrl:'))    { const [, id, op] = data.split(':'); await handleTorrentControl(bot, chatId, id, op, userId); return; }
   if (data.startsWith('torrent_del:')) {
     const [, id, step] = data.split(':');
@@ -1770,20 +1787,36 @@ bot.on('callback_query', async (query) => {
   }
   if (data.startsWith('webdl_dl:'))       { const p = data.split(':'); await handleWebDlDl(bot, chatId, p[1], p[2] || 'zip', userId); return; }
 
-  if (data.startsWith('nzb_pg:')) {
-    const [, sid, pageStr] = data.split(':');
-    await handleNzbPage(bot, chatId, userId, sid, parseInt(pageStr || '0', 10), query.message?.message_id);
-    return;
-  }
-  if (data.startsWith('nzb_cat:')) {
-    const [, sid, catType] = data.split(':');
-    await handleNzbCategory(bot, chatId, userId, sid, catType, query.message?.message_id);
-    return;
-  }
-  if (data.startsWith('nzb_dl:')) {
-    const [, sid, idx] = data.split(':');
-    await handleNzbDownload(bot, chatId, userId, sid, idx);
-    return;
+  if (data.startsWith('nzb_pg:') || data.startsWith('nzb_cat:') || data.startsWith('nzb_dl:') || data.startsWith('nzb_get:') || data.startsWith('nzb_close:')) {
+    if (!isAdmin(userId)) {
+      await bot.sendMessage(chatId, '🚫 Owner only command.');
+      return;
+    }
+    if (data.startsWith('nzb_pg:')) {
+      const [, sid, pageStr] = data.split(':');
+      await handleNzbPage(bot, chatId, userId, sid, parseInt(pageStr || '0', 10), query.message?.message_id);
+      return;
+    }
+    if (data.startsWith('nzb_cat:')) {
+      const [, sid, catType] = data.split(':');
+      await handleNzbCategory(bot, chatId, userId, sid, catType, query.message?.message_id);
+      return;
+    }
+    if (data.startsWith('nzb_dl:')) {
+      const [, sid, idx] = data.split(':');
+      await handleNzbDownload(bot, chatId, userId, sid, idx, { sendToTorbox: true });
+      return;
+    }
+    if (data.startsWith('nzb_get:')) {
+      const [, sid, idx] = data.split(':');
+      await handleNzbDownload(bot, chatId, userId, sid, idx, { sendToTorbox: false });
+      return;
+    }
+    if (data.startsWith('nzb_close:')) {
+      const [, sid] = data.split(':');
+      await handleNzbClose(bot, chatId, userId, sid, query.message?.message_id);
+      return;
+    }
   }
 
   if (data.startsWith('queued:'))         { await handleQueued(bot, fakeMsg, data.split(':')[1]); return; }
@@ -1834,8 +1867,6 @@ bot.setMyCommands([
   { command: 'checkcached',   description: '🔍 Check if hash is cached' },
   { command: 'usenet',        description: '📰 List usenet (Essential+)' },
   { command: 'addnzb',        description: '➕ Add NZB (Essential+)' },
-  { command: 'nzbsearch',     description: '🔎 Search NZBHydra2 / Newznab' },
-  { command: 'setnzb',        description: '⚙️ Set NZBHydra2 / Newznab API' },
   { command: 'webdl',         description: '🌐 List web downloads (Essential+)' },
   { command: 'addwebdl',      description: '➕ Add web/debrid link (Essential+)' },
   { command: 'queued',        description: '🔜 View queued items' },
