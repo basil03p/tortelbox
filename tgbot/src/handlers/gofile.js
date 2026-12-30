@@ -32,8 +32,8 @@ import {
 const activePollers = new Map();
 const jobMetaCache = new Map();
 
-const POLL_INTERVAL_MS = 10_000;
-const MAX_POLL_ATTEMPTS = 180; // ~30 minutes
+const POLL_INTERVAL_MS = 30_000;
+const MAX_POLL_ATTEMPTS = 60; // ~30 minutes at 30s interval
 
 const TYPE_TO_CODE = { torrent: 't', usenet: 'u', webdl: 'w', webdownload: 'w' };
 const CODE_TO_TYPE = { t: 'torrent', u: 'usenet', w: 'webdl' };
@@ -556,7 +556,7 @@ function startJobPoller(bot, chatId, messageId, userId, jobId, meta) {
     activePollers.set(key, timer);
   };
 
-  const initialTimer = setTimeout(tick, 4000);
+  const initialTimer = setTimeout(tick, POLL_INTERVAL_MS);
   if (typeof initialTimer.unref === 'function') initialTimer.unref();
   activePollers.set(key, initialTimer);
 }

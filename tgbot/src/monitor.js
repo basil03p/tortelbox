@@ -12,10 +12,15 @@ import {
 } from './db.js';
 import { escapeHtml, getDownloadStateInfo, resolveCleanDownloadName, isHashString } from './utils.js';
 
-const INTERVAL_MS = parseInt(process.env.MONITOR_INTERVAL_MS || '10000', 10);
+const MIN_INTERVAL_MS = 30_000;
+const INTERVAL_MS = Math.max(
+  MIN_INTERVAL_MS,
+  parseInt(process.env.MONITOR_INTERVAL_MS || '30000', 10) || 30_000
+);
 
 let bot = null;
 let monitorTimer = null;
+let isCycleRunning = false;
 
 export async function startMonitor(botInstance) {
   bot = botInstance;
@@ -30,11 +35,15 @@ export function stopMonitor() {
 }
 
 async function runCycle() {
+  if (isCycleRunning) return;
+  isCycleRunning = true;
   try {
     await checkActiveDownloads();
     await sendPendingNotifications();
   } catch (err) {
     console.error('❌ Monitor cycle error:', err.message);
+  } finally {
+    isCycleRunning = false;
   }
 }
 
