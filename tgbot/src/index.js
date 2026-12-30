@@ -791,7 +791,8 @@ bot.onText(/^\/help(?:@\w+)?\b/, (msg) => {
     `/setgofile &lt;token&gt; — Set Gofile API token\n` +
     `/delgofile — Remove Gofile API token\n` +
     `/gofile &lt;torrent|usenet|webdl&gt; &lt;id&gt; — Upload (ZIP or single file)\n` +
-    `/mygofile — View Gofile jobs & upload history\n\n`;
+    `/mygofile — View Gofile jobs & upload history\n` +
+    `/myjobs — View & cancel ongoing upload jobs\n\n`;
 
   if (isUserAdmin) {
     helpText +=
@@ -1179,7 +1180,7 @@ bot.onText(/^\/setgofile(?:\s+(.+))?/, async (msg, match) => {
 
 bot.onText(/^\/delgofile\b/, (msg) => requireAuth(msg, () => handleDelGofile(bot, msg)));
 
-bot.onText(/^\/mygofile\b/, (msg) => requireAuth(msg, () => handleMyGofile(bot, msg)));
+bot.onText(/^\/(?:mygofile|myjobs)(?:@\w+)?\b/, (msg) => requireAuth(msg, () => handleMyGofile(bot, msg)));
 bot.onText(/^\/gofile(?:@\w+)?(?:\s+([a-z]+)\s+(\d+))?(?:\s*$)/i, async (msg, match) => {
   requireAuth(msg, async () => {
     const type = match?.[1];
@@ -1866,6 +1867,7 @@ bot.setMyCommands([
   { command: 'delgofile',     description: '🗑 Remove Gofile API token' },
   { command: 'gofile',        description: '📤 Upload item to Gofile.io' },
   { command: 'mygofile',      description: '📤 View Gofile jobs & history' },
+  { command: 'myjobs',        description: '🔄 View & cancel upload jobs' },
   { command: 'torrents',      description: '🧲 List torrents' },
   { command: 'addmagnet',     description: '➕ Add magnet (auto-notifies when ready)' },
   { command: 'addcached',     description: '⚡ Add torrent (cached only)' },

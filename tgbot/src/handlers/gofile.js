@@ -716,7 +716,8 @@ export async function handleCancelGofileJob(bot, chatId, userId, jobId, editMess
       editMessageId,
       ok
         ? `🛑 <b>Gofile Job Cancelled</b>\n\nJob <code>#${escapeHtml(jobId)}</code> has been cancelled/deleted on TorBox.`
-        : `❌ ${escapeHtml(res?.detail || 'Could not cancel job.')}`
+        : `❌ ${escapeHtml(res?.detail || 'Could not cancel job.')}`,
+      { inline_keyboard: [[{ text: '🔄 Back to Jobs', callback_data: 'mygofile_refresh' }]] }
     );
   } catch (err) {
     await safeEditOrSend(bot, chatId, editMessageId, `❌ ${escapeHtml(extractApiError(err))}`);
@@ -775,8 +776,16 @@ export async function handleMyGofile(bot, msg, editMessageId = null) {
         text += `\n`;
         if (j.download_url && st === 'completed') {
           text += `   🔗 ${escapeHtml(j.download_url)}\n`;
+        } else if (st === 'failed') {
+          btns.push([
+            { text: `🔄 Check #${j.id} (failed)`, callback_data: `gf_job:${j.id}` },
+            { text: `🗑 Delete #${j.id}`, callback_data: `gf_cancel:${j.id}` },
+          ]);
         } else {
-          btns.push([{ text: `🔄 Check Job #${j.id} (${st})`, callback_data: `gf_job:${j.id}` }]);
+          btns.push([
+            { text: `🔄 Check #${j.id} (${st})`, callback_data: `gf_job:${j.id}` },
+            { text: `❌ Cancel #${j.id}`, callback_data: `gf_cancel:${j.id}` },
+          ]);
         }
       });
       text += `\n`;
