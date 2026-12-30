@@ -458,6 +458,13 @@ async function renderJobMessage(job, meta = null, gofileToken = null, { includeG
   }
 
   // Active states: pending / preparing / uploading
+  let elapsedMin = 0;
+  const startedAt = job.updated_at || job.created_at || null;
+  if (startedAt) {
+    const ts = Date.parse(startedAt);
+    if (!Number.isNaN(ts)) elapsedMin = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
+  }
+
   let text = `${jobStatusEmoji(status)} <b>Uploading to Gofile.io (TorBox Server-Side)</b>\n\n`;
   text += `📁 <b>File:</b> <code>${escapeHtml(fileName)}</code>\n`;
   text += `📦 <b>Mode:</b> ${isZip ? 'ZIP Archive' : 'Single File'}\n`;
@@ -465,7 +472,16 @@ async function renderJobMessage(job, meta = null, gofileToken = null, { includeG
   text += `📊 <b>Status:</b> <code>${escapeHtml(status)}</code>\n`;
   text += `<code>${progressBar(pct)}</code>\n`;
   if (job.detail) text += `📝 <i>${escapeHtml(job.detail)}</i>\n`;
-  text += `\n<i>TorBox is transferring this in the background — you can check anytime or wait for auto-update.</i>`;
+  if (elapsedMin >= 1) text += `⏱ <b>Updated:</b> ${elapsedMin}m ago\n`;
+  if (includeGofileCheck) {
+    const nowTime = new Date().toISOString().slice(11, 19);
+    text += `🕒 <b>Checked:</b> <code>${nowTime} UTC</code>\n`;
+  }
+  if ((status === 'preparing' || status === 'pending') && elapsedMin >= 5) {
+    text += `\n⚠️ <i>TorBox has been in <code>${escapeHtml(status)}</code> for ${elapsedMin}m. If it stays stuck, tap Cancel Job and retry (or check your Gofile token / TorBox status).</i>`;
+  } else {
+    text += `\n<i>TorBox is transferring this in the background — you can check anytime or wait for auto-update.</i>`;
+  }
 
   const buttons = [
     [
@@ -518,7 +534,14 @@ function startJobPoller(bot, chatId, messageId, userId, jobId, meta) {
 
       const status = String(job.status || 'pending').toLowerCase();
       const pct = Math.round((Number(job.progress) || 0) * 100);
-      const sig = `${status}|${pct}|${job.detail || ''}|${job.download_url || ''}`;
+      const startedAt = job.updated_at || job.created_at || null;
+      const elapsedMin = startedAt && !Number.isNaN(Date.parse(startedAt))
+        ? Math.floor((Date.now() - Date.parse(startedAt)) / 60_000)
+        : 0;
+      const stuckBucket = (status === 'preparing' || status === 'pending') && elapsedMin >= 5
+        ? Math.floor(elapsedMin / 5)
+        : 0;
+      const sig = `${status}|${pct}|${job.detail || ''}|${job.download_url || ''}|${stuckBucket}`;
 
       if (sig !== lastSignature) {
         lastSignature = sig;
@@ -677,15 +700,19 @@ export async function handleCheckGofileJob(bot, chatId, userId, jobId, editMessa
       return;
     }
 
-    if (String(job.status || '').toLowerCase() === 'completed' && job.download_url) {
+    const statusLower = String(job.status || '').toLowerCase();
+    if (statusLower === 'completed' && job.download_url) {
       stopJobPoller(jobId);
       await persistCompletedJob(userId, job, meta);
-    } else if (String(job.status || '').toLowerCase() === 'failed') {
+    } else if (statusLower === 'failed') {
       stopJobPoller(jobId);
+    } else if (editMessageId && !activePollers.has(String(jobId))) {
+      // Resume background auto-polling (e.g. after a Render redeploy/restart)
+      startJobPoller(bot, chatId, editMessageId, userId, jobId, meta);
     }
 
     const { text, replyMarkup } = await renderJobMessage(job, meta, gofileToken, {
-      includeGofileCheck: includeGofileCheck || String(job.status || '').toLowerCase() === 'completed',
+      includeGofileCheck: true,
     });
     await safeEditOrSend(bot, chatId, editMessageId, text, replyMarkup);
   } catch (err) {
