@@ -1038,22 +1038,55 @@ export async function getStats() {
   };
 }
 
-export function getUserGofileToken(userId) {
+export function getGlobalGofileToken() {
+  // 1. Admin's saved Gofile token in DB/cache (set via /setgofile by BOT_ADMIN_ID)
+  const adminId = process.env.BOT_ADMIN_ID ? String(process.env.BOT_ADMIN_ID).trim() : null;
+  if (adminId) {
+    const adminCached = cleanApiKey(gofileTokenCache.get(adminId)?.gofile_token);
+    if (adminCached) return adminCached;
+    if (db) {
+      try {
+        const row = db.prepare('SELECT gofile_token FROM gofile_tokens WHERE user_id = ?').get(adminId);
+        const cleanedDb = cleanApiKey(row?.gofile_token);
+        if (cleanedDb) return cleanedDb;
+      } catch (_) {}
+    }
+  }
+
+  // 2. Environment variable fallback
+  return cleanApiKey(process.env.GOFILE_API_TOKEN || process.env.GOFILE_TOKEN || '') || null;
+}
+
+export function getGofileTokenInfo(userId) {
   const uid = String(userId);
-  const cached = gofileTokenCache.get(uid)?.gofile_token;
-  if (cached && typeof cached === 'string' && cached.trim()) {
-    return cached.trim();
+  const cached = cleanApiKey(gofileTokenCache.get(uid)?.gofile_token);
+  if (cached) {
+    return { token: cached, source: 'personal' };
   }
   if (db) {
     try {
       const row = db.prepare('SELECT gofile_token FROM gofile_tokens WHERE user_id = ?').get(uid);
-      if (row?.gofile_token && row.gofile_token.trim()) {
-        gofileTokenCache.set(uid, { user_id: uid, gofile_token: row.gofile_token.trim() });
-        return row.gofile_token.trim();
+      const cleaned = cleanApiKey(row?.gofile_token);
+      if (cleaned) {
+        gofileTokenCache.set(uid, { user_id: uid, gofile_token: cleaned });
+        return { token: cleaned, source: 'personal' };
       }
     } catch (_) {}
   }
-  return null;
+
+  const globalToken = getGlobalGofileToken();
+  if (globalToken) {
+    return { token: globalToken, source: 'global' };
+  }
+  return { token: null, source: 'none' };
+}
+
+export function getUserGofileToken(userId) {
+  return getGofileTokenInfo(userId).token;
+}
+
+export function hasPersonalGofileToken(userId) {
+  return getGofileTokenInfo(userId).source === 'personal';
 }
 
 export function hasGofileToken(userId) {

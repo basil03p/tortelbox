@@ -9,6 +9,9 @@ import { createApiClient } from '../api.js';
 import {
   getUserApiKey,
   getUserGofileToken,
+  getGlobalGofileToken,
+  getGofileTokenInfo,
+  hasPersonalGofileToken,
   setUserGofileToken,
   removeUserGofileToken,
   sessions,
@@ -141,10 +144,20 @@ function extractJobObject(res) {
   return null;
 }
 
+function isOwnerUser(userId) {
+  const adminId = process.env.BOT_ADMIN_ID ? String(process.env.BOT_ADMIN_ID).trim() : null;
+  return Boolean(adminId && String(userId) === adminId);
+}
+
 function buildGofileTokenLine(userId) {
-  const gfToken = getUserGofileToken(userId);
-  if (gfToken) {
-    return `🔐 <b>Gofile Account:</b> Token saved (<code>${escapeHtml(maskToken(gfToken))}</code>)`;
+  const info = getGofileTokenInfo(userId);
+  if (info.source === 'personal') {
+    return `🔐 <b>Gofile Account:</b> Your token (<code>${escapeHtml(maskToken(info.token))}</code>)`;
+  }
+  if (info.source === 'global') {
+    return isOwnerUser(userId)
+      ? `🌐 <b>Gofile Account:</b> Global token (<code>${escapeHtml(maskToken(info.token))}</code>)`
+      : `🌐 <b>Gofile Account:</b> Global bot account\n<i>Tip: Use <code>/setgofile &lt;token&gt;</code> to upload to your own Gofile account.</i>`;
   }
   return `👤 <b>Gofile Account:</b> Anonymous (no token set)\n<i>Tip: Use <code>/setgofile &lt;token&gt;</code> to upload to your Gofile account.</i>`;
 }
@@ -156,11 +169,15 @@ export async function handleSetGofile(bot, msg, rawToken = '') {
   const cleaned = cleanApiKey(rawToken);
 
   if (!cleaned) {
-    const existing = getUserGofileToken(userId);
+    const info = getGofileTokenInfo(userId);
     sessions.set(userId, { awaitingInput: 'setgofile' });
     let text = `📤 <b>Set Gofile API Token</b>\n\n`;
-    if (existing) {
-      text += `Current token: <code>${escapeHtml(maskToken(existing))}</code>\n\n`;
+    if (info.source === 'personal') {
+      text += `Current token: <code>${escapeHtml(maskToken(info.token))}</code> (personal)\n\n`;
+    } else if (info.source === 'global') {
+      text += isOwnerUser(userId)
+        ? `Current token: <code>${escapeHtml(maskToken(info.token))}</code> (global default)\n\n`
+        : `Current status: <i>Using global bot Gofile account</i>\n\n`;
     } else {
       text += `Current status: <i>Not set (uploads go to anonymous Gofile)</i>\n\n`;
     }
@@ -221,19 +238,22 @@ export async function handleSetGofile(bot, msg, rawToken = '') {
 export async function handleDelGofile(bot, msg) {
   const userId = msg.from?.id || msg.chat.id;
   const chatId = msg.chat.id;
-  const hadToken = !!getUserGofileToken(userId);
+  const hadPersonal = hasPersonalGofileToken(userId);
   removeUserGofileToken(userId);
 
-  if (hadToken) {
+  if (hadPersonal) {
+    const hasGlobal = !!getGlobalGofileToken();
     await bot.sendMessage(
       chatId,
-      '🗑 <b>Gofile API Token Removed.</b>\n\nFuture Gofile uploads will be sent anonymously unless you set a new token with <code>/setgofile &lt;token&gt;</code>.',
+      hasGlobal
+        ? '🗑 <b>Personal Gofile API Token Removed.</b>\n\nFuture uploads will fall back to the global Gofile token.'
+        : '🗑 <b>Gofile API Token Removed.</b>\n\nFuture Gofile uploads will be sent anonymously unless you set a new token with <code>/setgofile &lt;token&gt;</code>.',
       { parse_mode: 'HTML' }
     );
   } else {
     await bot.sendMessage(
       chatId,
-      'ℹ️ You do not have a saved Gofile API token.',
+      'ℹ️ You do not have a personal Gofile API token saved.',
       { parse_mode: 'HTML' }
     );
   }
@@ -593,9 +613,14 @@ export async function handleGofileStartUpload(bot, chatId, userId, type = 'torre
     };
     jobMetaCache.set(String(jobId), meta);
 
-    const accountLine = gofileToken
-      ? `🔐 Account: Saved token (<code>${escapeHtml(maskToken(gofileToken))}</code>)`
-      : `👤 Account: Anonymous <i>(set yours with /setgofile)</i>`;
+    const tokenInfo = getGofileTokenInfo(userId);
+    const accountLine = tokenInfo.source === 'personal'
+      ? `🔐 Account: Your token (<code>${escapeHtml(maskToken(tokenInfo.token))}</code>)`
+      : tokenInfo.source === 'global'
+        ? (isOwnerUser(userId)
+          ? `🌐 Account: Global token (<code>${escapeHtml(maskToken(tokenInfo.token))}</code>)`
+          : `🌐 Account: Global bot account`)
+        : `👤 Account: Anonymous <i>(set yours with /setgofile)</i>`;
 
     const queuedText =
       `⏳ <b>Gofile Upload Queued on TorBox!</b>\n\n` +
